@@ -204,9 +204,9 @@ After successfully pushing changes to GitHub:
 
 2. **Verify deployment**: Check GitHub Pages to ensure the site deployed successfully and images load correctly
 
-### Dual Review Policy (Updated 2026-11-27)
+### Dual Review Policy (Updated 2026-11-28)
 
-Chao's Codex subscription is expired. For all blog draft dual reviews (`Reviewer 2`), use **Claude Code (`opus 5.5`)** in read-only mode (save to `output/<slug>/claude-opus-review.md`), never `codex exec` or `gpt-6.2-astra`.
+For all blog draft dual reviews (`Reviewer 2`), use **Codex** with **GPT-6.2-Astra** (`/opt/homebrew/bin/codex exec -m gpt-6.2-astra -s read-only --ephemeral -o output/<slug>/codex-review.md -i <png1> -i <png2> -i <png3> "<review prompt>"`) in read-only mode, auditing the `.qmd`, `create_figures.py`, `manifest.json`, attached `1600x900` PNGs (`<= 60` words, zero prose callout boxes), and primary sources in `output/<slug>/sources/` (verifying math, derivations, and lecture-vs-constructed separation).
 
 ### Social Publishing Handoff (Codex)
 
@@ -215,6 +215,14 @@ Chao uses **Codex** (not Gemini) to publish X (`@ickma2311`) and standalone Link
 - Verbatim ALT text matching the cover image
 - Verbatim approved X post text (`@ickma2311`, `∇` header)
 - Verbatim approved standalone LinkedIn Feed text (emoji-free; Feed post only, no `/pulse/` Article unless requested)
+
+### Daily Schedule & Scientific Cinematic Video Pipeline (Updated 2026-11-28)
+
+- **Daily Schedule:** The **Daily Tech Blog** automation runs every day at **7:00 AM (`America/Los_Angeles`)** (`0 7 * * *`, effective starting `2026-11-29`).
+- **Post-Cross-Verification Video Pipeline:** Immediately after the Codex (`gpt-6.2-astra`) dual-review reconciliation (`v1 r2`), generate a `< 5`-minute English **Scientific Cinematic** explainer video directly from local scripts under `output/<slug>/scientific-cinematic-video/` (never use `notebooklm-py`, which is retired):
+  - **Voice:** Use `gemini-3.8-flash-tts` with a female prebuilt voice (e.g., `Aoede`) and `GEMINI_API_KEY` only from `~/.config/board-voice/gemini.env` (max 2 concurrent requests, zero Colab fallback), parse embedded `RIFF`/`WAVE` `data` chunks from responses (stripping headers and trailing `C2PA` metadata chunks), apply short cosine edge fades, and verify spoken audio with local `mlx_whisper`.
+  - **Visuals & Subtitles:** Render `1920x1080` (`30 fps`) synchronized `Manim 0.19.0` (`/Users/chaoma/miniconda3/envs/my-manim-environment/bin/manim`) + LaTeX (`/Library/TeX/texbin`) motion graphics, visually inspect keyframes via `read_file`, mix a subtle ambient underscore, and burn single-line English + Simplified Chinese ASS subtitles (`ffmpeg` `libass` + `Hiragino Sans GB`, bold `34`/`32` px on `1920x1080`) above a `>= 125` px bottom player-control safe zone (`y <= 955`) alongside selectable `mov_text` soft tracks and synced `.en.srt` / `.zh.srt` / `bilingual_transcript.md` files.
+  - **Delivery:** Upload the full `1080p` burned-in master MP4 and `.en.srt` / `.zh.srt` files to `gdrive:Tech Blog Lectures/` via `rclone copy`; generate a visually verified `< 5` MiB (`1280x720`, `-tune animation`) inline MP4 copy and embed it directly on the Notion Blog Preview page (`<video source="file-upload://...">`) alongside the Google Drive `1080p` link, `.en.srt.txt`, `.zh.srt.txt`, and full bilingual transcript toggle.
 
 ## LinkedIn Post Guidelines
 
