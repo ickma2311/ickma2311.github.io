@@ -133,18 +133,18 @@ Before rendering/publishing a new blog post:
 4. **Transitions**: add a short introduction or transition when a section begins abruptly (especially for gradient/optimization sections).
 5. **Conciseness check**: if a section feels too terse, add 1–2 sentences of intuition or context without bloating the note.
 6. **Examples**: keep at least one small concrete example when the note includes one.
-7. **Images**: copy note images into `imgs/` or the local lecture folder, reference them with correct relative paths, and enforce the low-text diagram rules below.
+7. **Images**: copy note images into `imgs/` or the local lecture folder, reference them with correct relative paths, and follow the scientific visualization and diagram standards below.
 8. **Rendered verification**: confirm the HTML reflects the updated QMD (e.g., grep the rendered file for key new lines).
 9. **Homepage + navbar**: make sure list pages, `index.qmd`, and `_quarto.yml` are updated and re-rendered.
 
-### Programmatic Diagram Standards (Low-Text Rule)
+### Scientific Visualization & Diagram Standards
 
-Keep every generated figure clean, visual, and legible on both desktop and mobile (matching `ML/Biology/lifesci17-assets/geometry.png`, `ML/NLP/anlp10-assets/pipeline.png`, and `ML/DLSys/dlsys21-assets/ellipses.png`):
-1. **One visual idea per figure**: focus each diagram on 1 plot, geometry, or simple 3-step flow rather than dense multi-panel text posters.
-2. **Hard word cap (<= 60 words per figure; target 20–50 words)**: count visible SVG `<text>` words programmatically in `create_figures.py` and fail/trim any figure over 60 words.
-3. **Zero prose callout boxes**: never embed bulleted summary cards, cohort paragraphs, caveats, or citation blocks inside the figure; place those details in the `.qmd` body prose and figure caption.
-4. **Large typography and whitespace**: use 1 short title, short 1-line axis/node labels, at most 1 short muted footer line, generous whitespace, and large readable type (`>= 18–22px` on a `1600x900` canvas). Every figure title must state the diagram's technical meaning or core insight, never a lecture number.
-5. **Palette and vector hygiene**: use the warm scientific palette (`#FAF6EE`, `#356482`, `#B5493A`, `#4B6B46`, `#A87919`), explicit `<polygon>` arrowheads (never `<marker>`), XML validation, and headless Chrome `1600x900` PNG rasterization.
+Follow `~/.gemini/config/skills/scientific-visualization/SKILL.md` for figure integrity and visual polish across every blog post and social preview:
+1. **Apply `scientific-visualization`:** Enforce evidence integrity, honest data encodings (bars include zero baselines; log scales use points or intervals with labeled base; constructed examples and uncertainty are disclosed explicitly), contrast auditing (`scripts/palette_audit.py`), and post-export metadata checks (`scripts/image_metadata.py`).
+2. **Warm scientific textbook style:** Use cream/ivory background (`#FAF6EE`), dark ink (`#1F2A2E`), and muted accent tones (`#356482`, `#B5493A`, `#4B6B46`, `#A87919`) with fine outlines, restrained shading, and clear typography. Use SVG/vector drawing for explanatory diagrams and Matplotlib, Seaborn, or Plotly for mathematical or measured data figures.
+3. **Clarity over element count:** Explain one mechanism through a worked example, causal relationship, or informative comparison. Include meaningful detail (matrices, tensor shapes, memory blocks, equations, or dependencies) that teaches the idea instead of reducing it to generic unexplained boxes. Choose comparison, transformation sequence, mathematical scene, or parallel lanes to fit the concept.
+4. **Avoid decorative filler:** Avoid decorative brains, robots, glossy neon, generic unexplained boxes, and desk/plant decoration. Keep long prose caveats and full citations in `.qmd` body text and figure captions.
+5. **Feed and blog legibility:** Designate one explanatory figure as the lead social image whose central insight survives a feed preview (`~360 px` wide) while secondary detail stays crisp enlarged. Every figure title must state its technical insight, never a lecture number. Keep generation code, editable SVG (with explicit `<polygon>` arrowheads for SVG), provenance metadata, and crisp PNG deliverables, and visually inspect every PNG at full and feed size.
 
 ## Configuration Notes
 
@@ -206,12 +206,12 @@ After successfully pushing changes to GitHub:
 
 ### Dual Review Policy (Updated 2026-11-28)
 
-For all blog draft dual reviews (`Reviewer 2`), use **Codex** with **GPT-6.2-Astra** (`/opt/homebrew/bin/codex exec -m gpt-6.2-astra -s read-only --ephemeral -o output/<slug>/codex-review.md -i <png1> -i <png2> -i <png3> "<review prompt>"`) in read-only mode, auditing the `.qmd`, `create_figures.py`, `manifest.json`, attached `1600x900` PNGs (`<= 60` words, zero prose callout boxes), and primary sources in `output/<slug>/sources/` (verifying math, derivations, and lecture-vs-constructed separation).
+For all blog draft dual reviews (`Reviewer 2`), use **Codex** with **GPT-6.2-Astra** (`/opt/homebrew/bin/codex exec -m gpt-6.2-astra -s read-only --ephemeral -o output/<slug>/codex-review.md -i <png1> -i <png2> -i <png3> "<review prompt>"`) in read-only mode, auditing the `.qmd`, `create_figures.py`, `manifest.json`, attached PNGs (verifying `scientific-visualization` integrity, contrast, zero decorative filler, and legibility at full and `~360 px` feed sizes), and primary sources in `output/<slug>/sources/` (verifying math, derivations, and lecture-vs-constructed separation).
 
 ### Social Publishing Handoff (Codex)
 
 Chao uses **Codex** (not Gemini) to publish X (`@ickma2311`) and standalone LinkedIn Feed posts. For every blog draft, include a ready-to-paste **Codex Publish Instruction** block in the Notion Social Drafts page and final handoff containing:
-- Exact absolute local path to the low-text `1600x900` lead cover PNG
+- Exact absolute local path to the lead explanatory cover PNG (legible at full and `~360 px` feed sizes)
 - Verbatim ALT text matching the cover image
 - Verbatim approved X post text (`@ickma2311`, `∇` header)
 - Verbatim approved standalone LinkedIn Feed text (emoji-free; Feed post only, no `/pulse/` Article unless requested)
