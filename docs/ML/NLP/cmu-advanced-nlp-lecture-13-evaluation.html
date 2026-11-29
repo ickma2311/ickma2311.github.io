@@ -1,0 +1,2665 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.8.24">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Chao Ma">
+<meta name="dcterms.date" content="2026-11-29">
+<meta name="description" content="Why lower cross-entropy loss does not guarantee higher downstream task performance, how six benchmark properties govern evaluation validity, and why clustered and paired standard errors overturn naive leaderboard rankings.">
+
+<title>Why Benchmark Leaderboards Need Statistical Error Bars – ∇ ickma.dev</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/axe/axe-check.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dc55a5b9e770e841cd82e46aadbfb9b0.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-5b4ad623e5705c0698d39aec6f10cf02.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script src="../../site_libs/quarto-contrib/glightbox/glightbox.min.js"></script>
+<link href="../../site_libs/quarto-contrib/glightbox/glightbox.min.css" rel="stylesheet">
+<link href="../../site_libs/quarto-contrib/glightbox/lightbox.css" rel="stylesheet">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-PK5N5KWZBF"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-PK5N5KWZBF', { 'anonymize_ip': true});
+</script>
+<style>
+.math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+main p, main li { overflow-wrap:anywhere; }
+</style>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../styles.css">
+</head>
+
+<body class="nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../index.html" class="navbar-brand navbar-brand-logo">
+    </a>
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">∇ ickma.dev</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-chaolab" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">ChaoLab</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-chaolab">    
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html#research-notes">
+ <span class="dropdown-text">Research Notes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html#reproductions">
+ <span class="dropdown-text">Reproductions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html#field-notes">
+ <span class="dropdown-text">Field Notes</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-deep-learning" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Deep Learning</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-deep-learning">    
+        <li class="dropdown-header">Deep Learning in the Life Sciences</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/image-registration-and-pathology-detection.html">
+ <span class="dropdown-text">Lecture 22: Image Registration and Pathology Detection</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/image-based-cell-phenotyping.html">
+ <span class="dropdown-text">Lecture 21: Image-Based Cell Phenotyping</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/imaging-in-healthcare.html">
+ <span class="dropdown-text">Lecture 20: Imaging in Healthcare</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/protein-predictions-and-geometry.html">
+ <span class="dropdown-text">Lecture 17: Protein Folding</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/molecular-models-drug-discovery.html">
+ <span class="dropdown-text">Lecture 16: Drug Discovery</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/graph-structure-message-passing.html">
+ <span class="dropdown-text">Lecture 15: Graph Analysis and GNNs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/biobank-heritability-and-prediction.html">
+ <span class="dropdown-text">Lecture 14: Systems Genetics and Biobanks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/eqtl-association-causal-evidence.html">
+ <span class="dropdown-text">Lecture 13: eQTLs and Causal Evidence</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/gwas-variants-and-mechanisms.html">
+ <span class="dropdown-text">Lecture 12: GWAS and Disease Circuitry</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/dimensionality-reduction-integration.html">
+ <span class="dropdown-text">Lecture 11: Dimensionality Reduction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/single-cell-counts-and-claims.html">
+ <span class="dropdown-text">Lecture 10: Single-Cell Genomics</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/gene-expression-and-splicing.html">
+ <span class="dropdown-text">Lecture 9: Gene Expression and Splicing</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/sequence-labels-to-contact-maps.html">
+ <span class="dropdown-text">Lecture 8: Sequence Labels to Contact Maps</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/regulatory-genomics.html">
+ <span class="dropdown-text">Lecture 7: Regulatory Genomics</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Stanford CS336: Language Modeling from Scratch</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture01-overview-tokenization.html">
+ <span class="dropdown-text">Lecture 1: Overview and Tokenization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture17-multimodality.html">
+ <span class="dropdown-text">Lecture 17: Multimodality</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture16-rlvr.html">
+ <span class="dropdown-text">Lecture 16: RLVR</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture15-sft-rlhf.html">
+ <span class="dropdown-text">Lecture 15: SFT and RLHF</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture14-data-filtering-mixing.html">
+ <span class="dropdown-text">Lecture 14: Data Processing</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture13-data-sources.html">
+ <span class="dropdown-text">Lecture 13: Data Sources</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture12-evaluation.html">
+ <span class="dropdown-text">Lecture 12: Evaluation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture11-scaling-laws-ii.html">
+ <span class="dropdown-text">Lecture 11: Scaling Laws II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture10-inference.html">
+ <span class="dropdown-text">Lecture 10: Inference</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture09-scaling-laws-i.html">
+ <span class="dropdown-text">Lecture 9: Scaling Laws I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture08-parallelism-ii.html">
+ <span class="dropdown-text">Lecture 8: Parallelism II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture07-parallelism-i.html">
+ <span class="dropdown-text">Lecture 7: Parallelism</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture06-kernels-triton.html">
+ <span class="dropdown-text">Lecture 6: Kernels and Triton</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture05-gpus-tpus.html">
+ <span class="dropdown-text">Lecture 5: GPUs, TPUs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture04-attention-alternatives-moe.html">
+ <span class="dropdown-text">Lecture 4: Attention Alternatives and MoE</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture03-architectures-hyperparameters.html">
+ <span class="dropdown-text">Lecture 3: Architectures and Hyperparameters</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture02-pytorch-resource-accounting.html">
+ <span class="dropdown-text">Lecture 2: PyTorch and Resource Accounting</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Advanced Large Language Model Agents</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/safe-and-secure-agentic-ai.html">
+ <span class="dropdown-text">Lecture 12: Safe and Secure Agentic AI</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/abstraction-and-discovery.html">
+ <span class="dropdown-text">Lecture 11: Abstraction and Discovery</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/advanced-topics-theorem-proving.html">
+ <span class="dropdown-text">Lecture 10: Advanced Topics in Theorem Proving</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/language-models-autoformalization-theorem-proving.html">
+ <span class="dropdown-text">Autoformalization and Theorem Proving</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/alphaproof-reinforcement-learning-formal-mathematics.html">
+ <span class="dropdown-text">AlphaProof: RL and Formal Mathematics</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/multimodal-agents-perception-to-action.html">
+ <span class="dropdown-text">Multimodal Agents: From Perception to Action</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/multimodal-autonomous-ai-agents.html">
+ <span class="dropdown-text">Multimodal Autonomous AI Agents</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/coding-agents-vulnerability-detection.html">
+ <span class="dropdown-text">Coding Agents and AI for Vulnerability Detection</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/open-training-recipes-llm-reasoning.html">
+ <span class="dropdown-text">Open Training Recipes: LLM Reasoning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/reasoning-memory-planning-language-agents.html">
+ <span class="dropdown-text">Reasoning, Memory, and Planning of Language Agents</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/learning-to-self-improve-and-reason-with-llms.html">
+ <span class="dropdown-text">Learning to Self-Improve and Reason with LLMs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/inference-time-techniques-for-llm-reasoning.html">
+ <span class="dropdown-text">Inference-Time Techniques for LLM Reasoning</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">CMU 10-414/714 Deep Learning Systems</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-23-model-deployment.html">
+ <span class="dropdown-text">CMU DLSys Lecture 23: Model Deployment</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-22-customizing-pretrained-models.html">
+ <span class="dropdown-text">CMU DLSys Lecture 22: Customizing Pretrained Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-21-gan-implementation.html">
+ <span class="dropdown-text">CMU DLSys Lecture 21: GAN Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-20-generative-models.html">
+ <span class="dropdown-text">CMU DLSys Lecture 20: Generative Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-19-training-large-models.html">
+ <span class="dropdown-text">Lecture 19: Training Large Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-18-transformer-implementation.html">
+ <span class="dropdown-text">Lecture 18: Transformer Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-17-transformers-attention.html">
+ <span class="dropdown-text">Lecture 17: Transformers and Attention</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-16-sequence-model-implementation.html">
+ <span class="dropdown-text">Lecture 16: Sequence Modeling Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-15-sequence-modeling-rnns.html">
+ <span class="dropdown-text">Lecture 15: Sequence Modeling and RNNs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-14-convolution-implementation.html">
+ <span class="dropdown-text">Lecture 14: Convolutional Network Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-13-hardware-acceleration-implementation.html">
+ <span class="dropdown-text">Lecture 13: Hardware Acceleration Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-12-gpu-acceleration.html">
+ <span class="dropdown-text">Lecture 12: GPU Acceleration</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-11-convolutional-networks.html">
+ <span class="dropdown-text">Lecture 11: Convolutional Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-10-hardware-acceleration.html">
+ <span class="dropdown-text">Lecture 10: Hardware Acceleration</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-9-neural-network-library-implementation.html">
+ <span class="dropdown-text">Lecture 9: Neural Network Library Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-8-normalization-dropout.html">
+ <span class="dropdown-text">Lecture 8: Normalization, Dropout, and Model State</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-7-neural-network-library-abstractions.html">
+ <span class="dropdown-text">Lecture 7: Neural Network Library Abstractions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-6-optimization-initialization.html">
+ <span class="dropdown-text">Lecture 6: Optimization and Initialization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-5-auto-differentiation-implementation.html">
+ <span class="dropdown-text">Lecture 5: Auto Differentiation Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-4-automatic-differentiation.html">
+ <span class="dropdown-text">Lecture 4: Automatic Differentiation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-3-part-2-manual-neural-networks.html">
+ <span class="dropdown-text">Lecture 3 Part II: Manual Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-3-manual-neural-networks.html">
+ <span class="dropdown-text">Lecture 3: Manual Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-2-ml-refresher-softmax-regression.html">
+ <span class="dropdown-text">Lecture 2: ML Refresher / Softmax Regression</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">ML HW-SW Codesign</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-01-introduction.html">
+ <span class="dropdown-text">Efficient AI Lecture 1: Introduction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-03-pruning-and-sparsity-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 3: Pruning and Sparsity (Part 1)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-04-pruning-and-sparsity-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 4: Pruning and Sparsity (Part II)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-05-quantization-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 5: Quantization (Part I)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-06-quantization-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 6: Quantization (Part II)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-07-neural-architecture-search-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 7: Neural Architecture Search (Part I)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-08-neural-architecture-search-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 8: Neural Architecture Search (Part II)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-09-knowledge-distillation.html">
+ <span class="dropdown-text">Efficient AI Lecture 9: Knowledge Distillation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-10-mcunet-and-tinyml.html">
+ <span class="dropdown-text">Efficient AI Lecture 10: MCUNet and TinyML</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-11-tinyengine.html">
+ <span class="dropdown-text">Efficient AI Lecture 11: TinyEngine</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-12-transformer-and-llm.html">
+ <span class="dropdown-text">Efficient AI Lecture 12: Transformer and LLM</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-13-llm-deployment-techniques.html">
+ <span class="dropdown-text">Efficient AI Lecture 13: LLM Deployment Techniques</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-14-llm-post-training.html">
+ <span class="dropdown-text">Efficient AI Lecture 14: LLM Post-Training</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-15-long-context-llm.html">
+ <span class="dropdown-text">Efficient AI Lecture 15: Long-Context LLM</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-16-vision-transformer.html">
+ <span class="dropdown-text">Efficient AI Lecture 16: Vision Transformer</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-17-gans-video-pointcloud.html">
+ <span class="dropdown-text">Efficient AI Lecture 17: GANs, Video, and Point Cloud</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-18-diffusion-models.html">
+ <span class="dropdown-text">Efficient AI Lecture 18: Diffusion Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-19-distributed-training-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 19: Distributed Training (Part 1)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-20-distributed-training-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 20: Distributed Training (Part 2)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-21-on-device-training-transfer-learning.html">
+ <span class="dropdown-text">Efficient AI Lecture 21: On-Device Training and Transfer Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-22-quantum-machine-learning-i.html">
+ <span class="dropdown-text">Efficient AI Lecture 22: Quantum Machine Learning I</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">JAX</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/jax-numpy.html">
+ <span class="dropdown-text">JAX NumPy</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/introducing-flax-nnx.html">
+ <span class="dropdown-text">Introducing Flax NNX</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/jax-ai-stack.html">
+ <span class="dropdown-text">JAX AI Stack</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/scaling-up.html">
+ <span class="dropdown-text">Scaling Up</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">NLP</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-13-evaluation.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 13: Evaluation and Benchmarks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-12-multimodal-ii.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 12: Multimodal Modeling II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-11-multimodal-i.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 11: Multimodal Modeling I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-10-retrieval-rag.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 10: Retrieval and RAG</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-8-finetuning-distillation.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 8: Fine-Tuning and Distillation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-7-in-context-learning.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 7: In-Context Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-6-pretraining.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 6: Pretraining</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-5-transformers.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 5: Attention and Transformers</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-4-recurrent-neural-networks.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 4: Recurrent Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-3-language-modeling.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 3: Language Modeling Fundamentals</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-21-mixture-of-experts.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 21: Mixture of Experts</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-16-reinforcement-learning-for-llms.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 16: Reinforcement Learning for LLMs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-9-decoding-algorithms.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 9: Decoding Algorithms</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-2-learned-representation.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 2: Learned Representation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-1-introduction-fundamentals.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 1: Introduction and Fundamentals</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">RL</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-10-classic-games.html">
+ <span class="dropdown-text">David Silver Lecture 10: Classic Games</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-9-exploration-and-exploitation.html">
+ <span class="dropdown-text">David Silver Lecture 9: Exploration and Exploitation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-8-integrating-learning-and-planning.html">
+ <span class="dropdown-text">David Silver Lecture 8: Integrating Learning and Planning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-7-policy-gradient-methods.html">
+ <span class="dropdown-text">David Silver Lecture 7: Policy Gradient Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-6-value-function-approximation.html">
+ <span class="dropdown-text">David Silver Lecture 6: Value Function Approximation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-5-model-free-control.html">
+ <span class="dropdown-text">David Silver Lecture 5: Model-Free Control</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/cmu-advanced-nlp-reinforcement-learning.html">
+ <span class="dropdown-text">CMU Advanced NLP: Reinforcement Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-4-model-free-prediction.html">
+ <span class="dropdown-text">David Silver Lecture 4: Model-Free Prediction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-3-planning-by-dynamic-programming.html">
+ <span class="dropdown-text">David Silver Lecture 3: Planning by Dynamic Programming</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-2-markov-decision-process.html">
+ <span class="dropdown-text">David Silver Lecture 2: Markov Decision Process</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-1-introduction-to-reinforcement-learning.html">
+ <span class="dropdown-text">David Silver Lecture 1: Introduction to RL</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Papers in Deep Learning</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/generative-adversarial-nets.html">
+ <span class="dropdown-text">Generative Adversarial Nets</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/why-tpu-is-fast-for-dot-product.html">
+ <span class="dropdown-text">Why TPU Is Fast for Dot Product</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/transformer-attention-is-all-you-need.html">
+ <span class="dropdown-text">Transformer: Attention Is All You Need</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/attention-origin-transformer.html">
+ <span class="dropdown-text">Attention: The Origin of Transformer</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/batch-normalization.html">
+ <span class="dropdown-text">Batch Normalization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/lora.html">
+ <span class="dropdown-text">LoRA: Low-Rank Adaptation</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li>
+    <a class="dropdown-item" href="../../ML/deep-learning-book.html">
+ <span class="dropdown-text">Goodfellow Deep Learning Book (Overview)</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li>
+    <a class="dropdown-item" href="../../ML/xor-deep-learning.html">
+ <span class="dropdown-text">Chapter 6.1: XOR Problem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/likelihood-loss-functions.html">
+ <span class="dropdown-text">Chapter 6.2: Loss Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/activation-functions.html">
+ <span class="dropdown-text">Chapter 6.3: Activation Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/architecture-design.html">
+ <span class="dropdown-text">Chapter 6.4: Architecture Design</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/backpropagation.html">
+ <span class="dropdown-text">Chapter 6.5: Back-Propagation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/hessian-prerequisites.html">
+ <span class="dropdown-text">Chapter 7 Prerequisites: Hessian Matrix</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/l2-regularization.html">
+ <span class="dropdown-text">Chapter 7.1.1: L2 Regularization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/l1-regularization.html">
+ <span class="dropdown-text">Chapter 7.1.2: L1 Regularization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/constrained-optimization-regularization.html">
+ <span class="dropdown-text">Chapter 7.2: Constrained Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/regularization-underconstrained.html">
+ <span class="dropdown-text">Chapter 7.3: Under-Constrained Problems</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/dataset-augmentation.html">
+ <span class="dropdown-text">Chapter 7.4: Dataset Augmentation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/noise-robustness.html">
+ <span class="dropdown-text">Chapter 7.5: Noise Robustness</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/semi-supervised-learning.html">
+ <span class="dropdown-text">Chapter 7.6: Semi-Supervised Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/multi-task-learning.html">
+ <span class="dropdown-text">Chapter 7.7: Multi-Task Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/early-stopping.html">
+ <span class="dropdown-text">Chapter 7.8: Early Stopping</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/parameter-tying-sharing.html">
+ <span class="dropdown-text">Chapter 7.9: Parameter Tying &amp; Sharing</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/representation-sparsity.html">
+ <span class="dropdown-text">Chapter 7.10: Sparse Representations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/bagging-ensemble.html">
+ <span class="dropdown-text">Chapter 7.11: Bagging &amp; Ensemble Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/dropout.html">
+ <span class="dropdown-text">Chapter 7.12: Dropout</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/adversarial-training.html">
+ <span class="dropdown-text">Chapter 7.13: Adversarial Training</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/tangent-prop-manifold.html">
+ <span class="dropdown-text">Chapter 7.14: Tangent Prop &amp; Manifolds</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/learning-vs-optimization.html">
+ <span class="dropdown-text">Chapter 8.1: Learning vs Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/optimization-challenges.html">
+ <span class="dropdown-text">Chapter 8.2: Optimization Challenges</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/basic-optimization-algorithms.html">
+ <span class="dropdown-text">Chapter 8.3: Basic Algorithms</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/parameter-initialization.html">
+ <span class="dropdown-text">Chapter 8.4: Parameter Initialization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/adaptive-learning-rates.html">
+ <span class="dropdown-text">Chapter 8.5: Adaptive Learning Rates</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/second-order-methods.html">
+ <span class="dropdown-text">Chapter 8.6: Second-Order Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/optimization-strategies.html">
+ <span class="dropdown-text">Chapter 8.7: Optimization Strategies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/convolution-computation.html">
+ <span class="dropdown-text">Chapter 9.1: Convolution Computation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-motivation.html">
+ <span class="dropdown-text">Chapter 9.2: CNN Motivation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-pooling.html">
+ <span class="dropdown-text">Chapter 9.3: Pooling</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-infinitely-strong-prior.html">
+ <span class="dropdown-text">Chapter 9.4: Infinitely Strong Prior</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/convolutional-functions.html">
+ <span class="dropdown-text">Chapter 9.5: Convolutional Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-structured-outputs.html">
+ <span class="dropdown-text">Chapter 9.6: Structured Outputs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-data-types.html">
+ <span class="dropdown-text">Chapter 9.7: Data Types</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-efficient-convolution.html">
+ <span class="dropdown-text">Chapter 9.8: Efficient Convolution</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-unsupervised-learning.html">
+ <span class="dropdown-text">Chapter 9.9: Unsupervised Feature Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-neuroscience.html">
+ <span class="dropdown-text">Chapter 9.10: Neuroscientific Basis</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-unfold-computation-graph.html">
+ <span class="dropdown-text">Chapter 10.1: Unfold Computation Graph</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-recurrent-neural-networks.html">
+ <span class="dropdown-text">Chapter 10.2: Recurrent Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-bidirectional.html">
+ <span class="dropdown-text">Chapter 10.3: Bidirectional RNN</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-encoder-decoder.html">
+ <span class="dropdown-text">Chapter 10.4: Encoder-Decoder Seq2Seq</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-deep.html">
+ <span class="dropdown-text">Chapter 10.5: Deep RNN</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-recursive.html">
+ <span class="dropdown-text">Chapter 10.6: Recursive Neural Network</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-long-term-dependency.html">
+ <span class="dropdown-text">Chapter 10.7: Long-Term Dependencies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-echo-state.html">
+ <span class="dropdown-text">Chapter 10.8: Echo State Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-leaky-unit.html">
+ <span class="dropdown-text">Chapter 10.9: Leaky Units</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-lstm-gru.html">
+ <span class="dropdown-text">Chapter 10.10: LSTM and GRU</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-optimize-long-term.html">
+ <span class="dropdown-text">Chapter 10.11: Optimizing Long-Term Dependencies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-explicit-memory.html">
+ <span class="dropdown-text">Chapter 10.12: Explicit Memory</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/practical-methodology.html">
+ <span class="dropdown-text">Chapter 11: Practical Methodology</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/large-scale-deep-learning.html">
+ <span class="dropdown-text">Chapter 12.1: Large-Scale Deep Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/image-preprocessing-normalization.html">
+ <span class="dropdown-text">Chapter 12.2: Image Preprocessing and Normalization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/automatic-speech-recognition.html">
+ <span class="dropdown-text">Chapter 12.3: Automatic Speech Recognition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/nlp-applications.html">
+ <span class="dropdown-text">Chapter 12.4: NLP Applications</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/other-applications.html">
+ <span class="dropdown-text">Chapter 12.5: Other Applications</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/linear-factor-models.html">
+ <span class="dropdown-text">Chapter 13: Linear Factor Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/autoencoders.html">
+ <span class="dropdown-text">Chapter 14: Autoencoders</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/representation-learning.html">
+ <span class="dropdown-text">Chapter 15: Representation Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/structured-probabilistic-models.html">
+ <span class="dropdown-text">Chapter 16: Structured Probabilistic Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/monte-carlo-methods.html">
+ <span class="dropdown-text">Chapter 17: Monte Carlo Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/confronting-partition-function.html">
+ <span class="dropdown-text">Chapter 18: Confronting the Partition Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/approximate-inference.html">
+ <span class="dropdown-text">Chapter 19: Approximate Inference</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/deep-generative-models.html">
+ <span class="dropdown-text">Chapter 20: Deep Generative Models</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-quantum-machine" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Quantum Machine</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-quantum-machine">    
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/your-first-quantum-experiment.html">
+ <span class="dropdown-text">Your First Quantum Experiment</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/the-math-behind-quantum-entanglement.html">
+ <span class="dropdown-text">The Math Behind Quantum Entanglement</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/from-zero-to-quantum.html">
+ <span class="dropdown-text">From Zero to Quantum</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/qiskit-lesson-1-classical-and-quantum-information.html">
+ <span class="dropdown-text">Qiskit Lesson 1: Classical and Quantum Information</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/qiskit-lesson-2-multiple-systems.html">
+ <span class="dropdown-text">Qiskit Lesson 2: Multiple Systems</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-math" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Math</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-math">    
+        <li>
+    <a class="dropdown-item" href="../../Math/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Probability</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/index.html">
+ <span class="dropdown-text">MIT 6.041 Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture25-classical-inference-iii.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 25: Classical Statistical Inference III</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture24-classical-inference-ii.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 24: Classical Statistical Inference II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture23-classical-inference-i.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 23: Classical Statistical Inference I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture22-bayesian-inference-ii.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 22: Bayesian Statistical Inference II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture21-bayesian-inference-i.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 21: Bayesian Statistical Inference I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture20-central-limit-theorem.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 20: Central Limit Theorem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture19-weak-law.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 19: Weak Law of Large Numbers</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/markov-chains-iii.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Markov Chains III</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/markov-chains-ii.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Markov Chains II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/markov-chains-i.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Markov Chains I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/poisson-process-ii.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Poisson Process II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/poisson-process-i.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Poisson Process I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/bernoulli-process.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Bernoulli Process</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/iterated-expectations.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Iterated Expectations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/derived-distributions-covariance.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Derived Distributions and Covariance</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/continuous-bayes-rule-derived-distributions.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Continuous Bayes’ Rule and Derived Distributions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/multiple-continuous-random-variables.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Multiple Continuous Random Variables</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/continuous-random-variables.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Continuous Random Variables</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/discrete-random-variables-3.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Discrete Random Variables III</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/discrete-random-variables-2.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Discrete Random Variables II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/discrete-random-variables-1.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Discrete Random Variables I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/counting.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Counting</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/independence.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Independence</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/conditioning-bayes-rule.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Conditioning and Bayes’ Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/probability-models-axioms.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Probability Models and Axioms</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Information Theory</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/index.html">
+ <span class="dropdown-text">Oxford Math Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/oxford-lecture-1-defining-entropy-information.html">
+ <span class="dropdown-text">Oxford Information Theory Lecture 1: Defining Entropy and Information</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/oxford-lecture-2-basic-properties-information.html">
+ <span class="dropdown-text">Oxford Information Theory Lecture 2: Basic Properties of Information</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/oxford-lecture-3-introducing-codes.html">
+ <span class="dropdown-text">Oxford Information Theory Lecture 3: Introducing Codes</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Calculus</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/six-functions-rules-theorems.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Six Functions, Six Rules, and Six Theorems</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/differential-equations-of-growth.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Differential Equations of Growth</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/differential-equations-of-motion.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Differential Equations of Motion</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/power-series-eulers-great-formula.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Power Series and Euler’s Great Formula</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/linear-approximation-newtons-method.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Linear Approximation and Newton’s Method</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/growth-rates-log-graphs.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Growth Rates and Log Graphs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/derivatives-ln-arcsin.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Derivatives of ln y and arcsin(y)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/limits-continuous-functions.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Limits and Continuous Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/derivative-sin-cos.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Derivative of sin x and cos x</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/product-quotient-rule.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Product Rule and Quotient Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/chain-rule.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Chains and the Chain Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/big-picture-integral.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Big Picture Integral</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/exponential-function.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: The Exponential Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/max-min-second-derivative.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Max, Min, and Second Derivative</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/big-picture-derivatives.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Big Picture on Derivatives</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/highlights-of-calculus.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Highlights</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Reflections &amp; Synthesis</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/reflections/mit1806-invertibility-connections.html">
+ <span class="dropdown-text">Invertibility Connections</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/reflections/taylor-euler-fourier.html">
+ <span class="dropdown-text">Taylor, Euler, and Fourier</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">MIT 18.06SC Linear Algebra</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture1-geometry.html">
+ <span class="dropdown-text">Lecture 1: Geometry</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture2-elimination.html">
+ <span class="dropdown-text">Lecture 2: Elimination</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture3-multiplication.html">
+ <span class="dropdown-text">Lecture 3: Multiplication</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture4-lu-decomposition.html">
+ <span class="dropdown-text">Lecture 4: LU Decomposition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture5-permutations.html">
+ <span class="dropdown-text">Lecture 5.1: Permutations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture5-2-transpose.html">
+ <span class="dropdown-text">Lecture 5.2: Transpose</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture5-3-spaces.html">
+ <span class="dropdown-text">Lecture 5.3: Spaces</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture6-column-null-space.html">
+ <span class="dropdown-text">Lecture 6: Column &amp; Null Space</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture7-solving-ax-0.html">
+ <span class="dropdown-text">Lecture 7: Solving Ax=0</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture8-solving-ax-b.html">
+ <span class="dropdown-text">Lecture 8: Solving Ax=b</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture9-independence-basis-dimension.html">
+ <span class="dropdown-text">Lecture 9: Independence, Basis, Dimension</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture10-four-subspaces.html">
+ <span class="dropdown-text">Lecture 10: Four Fundamental Subspaces</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture11-matrix-spaces.html">
+ <span class="dropdown-text">Lecture 11: Matrix Spaces</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture12-graphs-networks.html">
+ <span class="dropdown-text">Lecture 12: Graphs and Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture13-quiz-review.html">
+ <span class="dropdown-text">Lecture 13: Quiz 1 Review</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture14-orthogonality.html">
+ <span class="dropdown-text">Lecture 14: Orthogonality</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture15-projections.html">
+ <span class="dropdown-text">Lecture 15: Projections</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture16-least-squares.html">
+ <span class="dropdown-text">Lecture 16: Least Squares</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture17-gram-schmidt.html">
+ <span class="dropdown-text">Lecture 17: Gram-Schmidt</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture18-determinants.html">
+ <span class="dropdown-text">Lecture 18: Determinants</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture19-determinant-formulas.html">
+ <span class="dropdown-text">Lecture 19: Determinant Formulas</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture20-cramers-rule.html">
+ <span class="dropdown-text">Lecture 20: Inverse &amp; Volume</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture21-eigenvalues-eigenvectors.html">
+ <span class="dropdown-text">Lecture 21: Eigenvalues &amp; Eigenvectors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture22-diagonalization-powers.html">
+ <span class="dropdown-text">Lecture 22: Diagonalization &amp; Powers</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture23-differential-equations.html">
+ <span class="dropdown-text">Lecture 23: Differential Equations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture24-markov-fourier.html">
+ <span class="dropdown-text">Lecture 24: Markov &amp; Fourier</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture25-symmetric-positive-definite.html">
+ <span class="dropdown-text">Lecture 25: Symmetric &amp; Positive Definite</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture26-complex-matrices-fft.html">
+ <span class="dropdown-text">Lecture 26: Complex Matrices &amp; FFT</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture27-positive-definite-minima.html">
+ <span class="dropdown-text">Lecture 27: Positive Definite &amp; Minima</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture28-similar-matrices-jordan.html">
+ <span class="dropdown-text">Lecture 28: Similar Matrices &amp; Jordan Form</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture29-svd.html">
+ <span class="dropdown-text">Lecture 29: Singular Value Decomposition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture30-linear-transformations.html">
+ <span class="dropdown-text">Lecture 30: Linear Transformations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture31-change-of-basis.html">
+ <span class="dropdown-text">Lecture 31: Change of Basis</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture33-left-right-inverse.html">
+ <span class="dropdown-text">Lecture 33: Left &amp; Right Inverse</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">MIT 18.065: Linear Algebra Applications</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture1-column-space.html">
+ <span class="dropdown-text">Lecture 1: Column Space</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture2-multiplying-factoring.html">
+ <span class="dropdown-text">Lecture 2: Multiplying and Factoring Matrices</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture3-orthonormal-columns.html">
+ <span class="dropdown-text">Lecture 3: Orthonormal Columns</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture4-eigenvalues-eigenvectors.html">
+ <span class="dropdown-text">Lecture 4: Eigenvalues and Eigenvectors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture5-positive-definite.html">
+ <span class="dropdown-text">Lecture 5: Positive Definite Matrices</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture6-svd.html">
+ <span class="dropdown-text">Lecture 6: Singular Value Decomposition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture7-eckart-young.html">
+ <span class="dropdown-text">Lecture 7: Eckart-Young Theorem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture8-norms.html">
+ <span class="dropdown-text">Lecture 8: Norms</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture9-least-squares.html">
+ <span class="dropdown-text">Lecture 9: Least Squares</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture10-axb-difficulties.html">
+ <span class="dropdown-text">Lecture 10: Survey of Ax=b Difficulties</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/lecture-11-minimize-norm-subject-to-constraint.html">
+ <span class="dropdown-text">Lecture 11: Minimize Norm subject to Constraint</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture12-eigenvalue-algorithms.html">
+ <span class="dropdown-text">Lecture 12: Computing Eigenvalues</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture13-randomized-matrix-multiplication.html">
+ <span class="dropdown-text">Lecture 13: Randomized Matrix Multiplication</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture14-low-rank-changes-inverse.html">
+ <span class="dropdown-text">Lecture 14: Low Rank Changes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture15-matrix-derivatives.html">
+ <span class="dropdown-text">Lecture 15: Matrix Derivatives</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture16-derivative-inverse-singular-values.html">
+ <span class="dropdown-text">Lecture 16: Derivative of Inverse and Singular Values</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture17-rapidly-decreasing-singular-values.html">
+ <span class="dropdown-text">Lecture 17: Rapidly Decreasing Singular Values</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture18-counting-parameters-svd-lu-qr-saddle-points.html">
+ <span class="dropdown-text">Lecture 18: Counting Parameters in SVD, LU, QR, and Saddle Points</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture19-saddle-point-maxmin-principle.html">
+ <span class="dropdown-text">Lecture 19: Saddle Point and the Max–Min Principle</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture20-probability-definitions-inequalities.html">
+ <span class="dropdown-text">Lecture 20: Probability Definitions and Inequalities</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture21-minimizing-function.html">
+ <span class="dropdown-text">Lecture 21: Minimizing a Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture22-gradient-descent.html">
+ <span class="dropdown-text">Lecture 22: Gradient Descent</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture23-accelerating-gradient-descent-momentum.html">
+ <span class="dropdown-text">Lecture 23: Accelerating Gradient Descent (Momentum)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture24-linear-programming-two-person-games.html">
+ <span class="dropdown-text">Lecture 24: Linear Programming and Two-Person Games</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture25-stochastic-gradient-descent.html">
+ <span class="dropdown-text">Lecture 25: Stochastic Gradient Descent</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture26-structure-of-neural-nets.html">
+ <span class="dropdown-text">Lecture 26: Structure of Neural Nets for Deep Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture27-backpropagation-partial-gradients.html">
+ <span class="dropdown-text">Lecture 27: Back Propagation and Partial Gradients</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture30-completing-rank1-circulants.html">
+ <span class="dropdown-text">Lecture 30: Completing a Rank-1 Matrix, Circulants</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture31-fourier-matrix.html">
+ <span class="dropdown-text">Lecture 31: Eigenvectors of Circulant Matrices, Fourier Matrix</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture32-convolution-rule.html">
+ <span class="dropdown-text">Lecture 32: The Convolution Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture34-distance-matrices-procrustes.html">
+ <span class="dropdown-text">Lecture 34: Distance Matrices, Procrustes Problem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture35-find-clusters-graph.html">
+ <span class="dropdown-text">Lecture 35: Find Clusters in Graph</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Stanford EE 364A: Convex Optimization</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/lectures.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture1-intro.html">
+ <span class="dropdown-text">Lecture 1: Introduction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture2-math-foundations.html">
+ <span class="dropdown-text">Lecture 2: Convex Sets</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture3-convex-functions.html">
+ <span class="dropdown-text">Lecture 3: Convex Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture4-part1-operations-preserving-convexity.html">
+ <span class="dropdown-text">Lecture 4.1: Operations Preserving Convexity</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture4-part2-conjugate-quasiconvex.html">
+ <span class="dropdown-text">Lecture 4.2: Conjugate &amp; Quasiconvex Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture5-part1-log-concave-convex.html">
+ <span class="dropdown-text">Lecture 5.1: Log-Concave &amp; Log-Convex</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture5-part2-monotonicity.html">
+ <span class="dropdown-text">Lecture 5.2: Monotonicity</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture6-optimization-problems.html">
+ <span class="dropdown-text">Chapter 4.1: Optimization Problems</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture7-convex-optimization.html">
+ <span class="dropdown-text">Chapter 4.2: Convex Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture8-linear-optimization.html">
+ <span class="dropdown-text">Chapter 4.3: Linear Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture9-quadratic-optimization.html">
+ <span class="dropdown-text">Chapter 4.4: Quadratic Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter4-5-geometric-programming.html">
+ <span class="dropdown-text">Chapter 4.5: Geometric Programming</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter4-6-generalized-inequality-constraints.html">
+ <span class="dropdown-text">Chapter 4.6: Generalized Inequality Constraints</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter4-7-vector-optimization.html">
+ <span class="dropdown-text">Chapter 4.7: Vector Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter5-1-lagrange-dual-function.html">
+ <span class="dropdown-text">Chapter 5.1: The Lagrange Dual Function</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-theory-to-repro" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Theory-to-Repro</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-theory-to-repro">    
+        <li>
+    <a class="dropdown-item" href="../../Theory-to-Repro/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Theory-to-Repro/linear-regression-three-ways.html">
+ <span class="dropdown-text">Linear Regression via Three Solvers</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li>
+    <a class="dropdown-item" href="../../ML/k_means_clustering.html">
+ <span class="dropdown-text">K-Means Clustering</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/logistic_regression.html">
+ <span class="dropdown-text">Logistic Regression</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/axis.html">
+ <span class="dropdown-text">Axis Operations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Algorithm/dp_regex.html">
+ <span class="dropdown-text">DP Regex</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-building-startups" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Building Startups</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-building-startups">    
+        <li>
+    <a class="dropdown-item" href="../../Startups/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Startups/getting-and-evaluating-startup-ideas.html">
+ <span class="dropdown-text">Getting and Evaluating Startup Ideas</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://github.com/ickma2311/ickma2311.github.io/discussions"> 
+<span class="menu-text">Feedback</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#why-loss-is-not-enough-for-downstream-evaluation" id="toc-why-loss-is-not-enough-for-downstream-evaluation" class="nav-link active" data-scroll-target="#why-loss-is-not-enough-for-downstream-evaluation">Why loss is not enough for downstream evaluation</a></li>
+  <li><a href="#task-metrics-and-the-six-properties-of-good-benchmarks" id="toc-task-metrics-and-the-six-properties-of-good-benchmarks" class="nav-link" data-scroll-target="#task-metrics-and-the-six-properties-of-good-benchmarks">Task metrics and the six properties of good benchmarks</a></li>
+  <li><a href="#statistical-inference-turning-scores-into-conclusions" id="toc-statistical-inference-turning-scores-into-conclusions" class="nav-link" data-scroll-target="#statistical-inference-turning-scores-into-conclusions">Statistical inference: turning scores into conclusions</a>
+  <ul class="collapse">
+  <li><a href="#independent-questions-clt-and-bernoulli-standard-errors" id="toc-independent-questions-clt-and-bernoulli-standard-errors" class="nav-link" data-scroll-target="#independent-questions-clt-and-bernoulli-standard-errors">Independent questions, CLT, and Bernoulli standard errors</a></li>
+  <li><a href="#clustered-questions-inflate-naive-standard-errors" id="toc-clustered-questions-inflate-naive-standard-errors" class="nav-link" data-scroll-target="#clustered-questions-inflate-naive-standard-errors">Clustered questions inflate naive standard errors</a></li>
+  <li><a href="#unpaired-vs.-paired-model-comparisons" id="toc-unpaired-vs.-paired-model-comparisons" class="nav-link" data-scroll-target="#unpaired-vs.-paired-model-comparisons">Unpaired vs.&nbsp;paired model comparisons</a></li>
+  <li><a href="#variance-reduction-and-sample-size-scaling" id="toc-variance-reduction-and-sample-size-scaling" class="nav-link" data-scroll-target="#variance-reduction-and-sample-size-scaling">Variance reduction and sample-size scaling</a></li>
+  </ul></li>
+  <li><a href="#sources-and-verified-checks" id="toc-sources-and-verified-checks" class="nav-link" data-scroll-target="#sources-and-verified-checks">Sources and verified checks</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title">Why Benchmark Leaderboards Need Statistical Error Bars</h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+<p class="subtitle lead">CMU Advanced NLP · Lecture 13: Evaluation and Benchmarks</p>
+  <div class="quarto-categories">
+    <div class="quarto-category">NLP</div>
+    <div class="quarto-category">Evaluation</div>
+    <div class="quarto-category">Benchmarks</div>
+    <div class="quarto-category">Statistics</div>
+    <div class="quarto-category">Confidence Intervals</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    Why lower cross-entropy loss does not guarantee higher downstream task performance, how six benchmark properties govern evaluation validity, and why clustered and paired standard errors overturn naive leaderboard rankings.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Chao Ma </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">November 29, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>Training loss tells us how closely a language model <span class="math inline">\(p_\theta\)</span> fits a token distribution, not whether it solves downstream tasks reliably. Yet once we evaluate models on finite benchmark suites, bare percentage leaderboards introduce a second trap: treating noisy sample averages as deterministic rankings.</p>
+<p>Sean Welleck’s Lecture 13 on the <a href="https://cmu-l3.github.io/anlp-fall2025/">CMU Advanced NLP Fall 2025 schedule</a> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf">slides PDF, 45 pp.</a>; <a href="https://github.com/cmu-l3/anlp-fall2025-code/tree/main/13_evaluation">code link <code>13_evaluation</code></a>) connects benchmark design to statistical inference in three stages:</p>
+<ol type="1">
+<li><strong>From loss to downstream evaluation:</strong> Why lower training or validation negative log-likelihood can diverge from task metrics, and how a benchmark <span class="math inline">\((D, m)\)</span> approximates expected downstream performance (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=3">slides, pp.&nbsp;3–14</a>).</li>
+<li><strong>Six properties of reliable benchmarks:</strong> Breadth, difficulty, utility, robustness, data uncontamination, and evaluation efficiency—comparing exact match, <code>ROUGE</code>, <code>LLM-as-a-judge</code>, and human preference arenas (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15">slides, pp.&nbsp;15–28</a>).</li>
+<li><strong>Statistical error bars and hypothesis tests (Miller 2024):</strong> Why naive independent standard errors underestimate uncertainty on empirical clustered benchmarks by up to <code>3.05x</code>, how paired comparisons isolate true gaps in hypothetical and real evaluations, and how independent sample size scales standard error as <span class="math inline">\(1/\sqrt{n}\)</span> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=29">slides, pp.&nbsp;29–44</a>; <a href="https://arxiv.org/abs/2411.00640">Miller 2024</a>).</li>
+</ol>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="anlp13-assets/paired-ci-and-clustering.png" class="lightbox" data-gallery="quarto-lightbox-gallery-1" title="Hypothetical paired 95% confidence intervals (left, Miller Table 5 / Slide 40) and empirical clustered standard errors on Anthropic evaluations (right, Miller Table 4 / Slide 36). Left: For the hypothetical Galleon minus Dreadnought comparison, only MATH (+2.5 pp, 95% CI (+1.2, +3.8) pp) excludes zero; HumanEval (-3.1 pp, 95% CI (-7.2, +1.0) pp) and MGSM (-2.7 pp, 95% CI (-6.1, +0.7) pp) cross zero. Right: On empirical evaluations, naive i.i.d. SE_CLT underestimates SE_clustered by 3.05x on DROP (F1 pts), 1.88x on MGSM (pp), and 1.10x as printed on RACE-H (pp)."><img src="anlp13-assets/paired-ci-and-clustering.png" class="img-fluid figure-img" alt="Two-panel chart titled Error Bars Overturn Naive Leaderboard Rankings with bold green subtitle Only MATH (+2.5 pp) Excludes Zero; Clustering Widens Real Evals Up to 3.05x. Panel A shows hypothetical paired 95% confidence intervals for Galleon minus Dreadnought: MATH at +2.5 pp (+1.2 to +3.8 pp, significant), HumanEval at -3.1 pp (-7.2 to +1.0 pp, crosses zero), and MGSM at -2.7 pp (-6.1 to +0.7 pp, crosses zero). Panel B shows empirical zero-baseline bars comparing Naive SE_CLT against SE_clustered: DROP rises from 0.44 to 1.34 F1 pts (3.05x), MGSM from 0.86 to 1.62 pp (1.88x), and RACE-H from 0.46 to 0.51 pp (1.10x)."></a></p>
+<figcaption>Hypothetical paired 95% confidence intervals (left, Miller Table 5 / Slide 40) and empirical clustered standard errors on Anthropic evaluations (right, Miller Table 4 / Slide 36). Left: For the hypothetical Galleon minus Dreadnought comparison, only MATH (+2.5 pp, 95% CI (+1.2, +3.8) pp) excludes zero; HumanEval (-3.1 pp, 95% CI (-7.2, +1.0) pp) and MGSM (-2.7 pp, 95% CI (-6.1, +0.7) pp) cross zero. Right: On empirical evaluations, naive i.i.d. SE_CLT underestimates SE_clustered by 3.05x on DROP (F1 pts), 1.88x on MGSM (pp), and 1.10x as printed on RACE-H (pp).</figcaption>
+</figure>
+</div>
+<section id="why-loss-is-not-enough-for-downstream-evaluation" class="level2">
+<h2 class="anchored" data-anchor-id="why-loss-is-not-enough-for-downstream-evaluation">Why loss is not enough for downstream evaluation</h2>
+<p>Given a language model <span class="math inline">\(p_\theta\)</span> and dataset <span class="math inline">\(\mathcal{D} = \{(x_i, y_i)\}_{i=1}^n\)</span>, the per-example negative log-likelihood is <span class="math inline">\(-\log p_\theta(y_i \mid x_i)\)</span> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=3">slide 3</a>), giving dataset average loss <span class="math inline">\(\mathcal{L}(\theta; \mathcal{D}) = -\frac{1}{n}\sum_{i=1}^n \log p_\theta(y_i \mid x_i)\)</span> (or token-normalized cross-entropy). Two empirical plots in the lecture show why lower loss does not automatically imply higher task accuracy:</p>
+<ul>
+<li><strong>LLaMA training loss vs.&nbsp;<code>SIQA</code> accuracy (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=4">slides, pp.&nbsp;4–5</a>):</strong> Near <code>1,000</code> billion pretraining tokens on Slide 4, <code>LLaMA 33B</code> maintains visibly lower training loss than <code>LLaMA 13B</code> (read visually around <code>1.67</code> vs.&nbsp;<code>1.73</code>). Yet on downstream <code>SIQA</code> accuracy, the <code>13B</code> and <code>33B</code> curves cross repeatedly near <code>49%–51%</code>, undermining the simple claim that lower pretraining loss makes <code>33B</code> uniformly better on every task.</li>
+<li><strong>AlphaCode fine-tuning (<a href="https://arxiv.org/abs/2203.07814">Li et al.&nbsp;2022</a>; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=6">slide 6</a>):</strong> After roughly <code>50k</code> fine-tuning steps out to <code>800k</code>, validation loss trends upward with local fluctuations from ~<code>0.455</code> toward ~<code>0.495</code>, while the dashed <code>Solve rate (fit)</code> curve (<code>10@1024</code> in <a href="https://arxiv.org/abs/2203.07814">Li et al.&nbsp;2022, §6.5 &amp; Fig. 13</a>) climbs from <code>&lt;6%</code> toward <code>~9.5%</code>. Loss tracks full-sequence token likelihood across all tokens, whereas code solve rate rewards producing passing programs within the sampling budget.</li>
+</ul>
+<p>To evaluate real task behavior, we introduce an inference algorithm <span class="math inline">\(g(p_\theta, x)\)</span> (such as greedy decoding, chain-of-thought sampling, or best-of-<span class="math inline">\(K\)</span>), a task metric <span class="math inline">\(m(y, \hat{y}) \to \mathbb{R}\)</span>, and a distribution <span class="math inline">\(p(D)\)</span> over task datasets (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=8">slide 8</a>):</p>
+<p><span class="math display">\[
+\mathbb{E}_{D \sim p(D)}\,\mathbb{E}_{x, y \sim D}\,\mathbb{E}_{\hat{y} \sim g(p_\theta, x)}\!\big[m(y, \hat{y})\big].
+\]</span></p>
+<p>Because <span class="math inline">\(p(D)\)</span> is unobserved, we approximate this expectation with a finite suite of benchmarks <span class="math inline">\((D, m)\)</span>—for example, Table 2 of the Llama 3 report spanning General (<code>MMLU</code>, <code>MMLU-Pro</code>, <code>IFEval</code>), Code (<code>HumanEval</code>, <code>MBPP EvalPlus</code>), Math (<code>GSM8K</code>, <code>MATH</code>), Reasoning (<code>ARC Challenge</code>, <code>GPQA</code>), Tool use (<code>BFCL</code>, <code>Nexus</code>), Long context (<code>ZeroSCROLLS/QuALITY</code>, <code>InfiniteBench/En.MC</code>, <code>NIH/Multi-needle</code>), and Multilingual (<code>MGSM</code>) (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=9">slides, pp.&nbsp;9–11</a>).</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="anlp13-assets/evaluation-pipeline-and-failure-modes.png" class="lightbox" data-gallery="quarto-lightbox-gallery-2" title="Three downstream evaluation pathways, concrete metrics, lecture failure modes, and mitigations. Columns 1–2 and miniCTX come from CMU ANLP Lecture 13 (Slides 4–28); Column 3 entries marked Practice summarize author-noted evaluation safeguards rather than explicit slide prescriptions."><img src="anlp13-assets/evaluation-pipeline-and-failure-modes.png" class="img-fluid figure-img" alt="Three-row pipeline diagram titled Evaluation Choices Trade Speed Against Validity and Leakage. Left System and Task box feeds three rows: Verifiable Match or Exec (MMLU exact match, HumanEval pass@K) leading to Score Gap and Edge Cases (GSM8k > GSM1k, Llemma, GSM-Plus, HumanEval+) and miniCTX temporal split plus practice safeguards; Automated Text Proxy (ROUGE, LLM Judge) leading to Surface and Order Bias (paraphrase zeros, GPT-4 position flip) and practice order swapping; Human Preference Vote (Chatbot Arena Elo) leading to Cost and Prompt Skew and practice prompt stratification plus paired SEs with defined estimand."></a></p>
+<figcaption>Three downstream evaluation pathways, concrete metrics, lecture failure modes, and mitigations. Columns 1–2 and miniCTX come from CMU ANLP Lecture 13 (Slides 4–28); Column 3 entries marked Practice summarize author-noted evaluation safeguards rather than explicit slide prescriptions.</figcaption>
+</figure>
+</div>
+</section>
+<section id="task-metrics-and-the-six-properties-of-good-benchmarks" class="level2">
+<h2 class="anchored" data-anchor-id="task-metrics-and-the-six-properties-of-good-benchmarks">Task metrics and the six properties of good benchmarks</h2>
+<p>The lecture illustrates exact-match and execution metrics across three flagship benchmarks (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=12">slides, pp.&nbsp;12–14</a>):</p>
+<ul>
+<li><strong><code>MMLU</code> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=12">slide 12</a>):</strong> Multiple-choice questions across <code>57</code> subjects where the model outputs <code>A</code>, <code>B</code>, <code>C</code>, or <code>D</code>, scored by exact match <span class="math inline">\(m(y, \hat{y}) = \mathbf{1}[y = \hat{y}]\)</span>.</li>
+<li><strong><code>HumanEval</code> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=13">slide 13</a>):</strong> LeetCode-style Python problems where a sample passes only if it clears every unit test, and <span class="math inline">\(\text{pass@}K\)</span> checks whether any of <span class="math inline">\(K\)</span> candidates passes: <span class="math display">\[
+m(y, \hat{y}) = \prod_{j=1}^{\text{numtests}} \mathbf{1}[\hat{y}\text{ passes test } j], \qquad \text{pass@}K(y, \{y_1, \dots, y_K\}) = \max\big(m(y, y_1), \dots, m(y, y_K)\big).
+\]</span> <em>(Constructed worked check, not lecture data: Slide 13 writes <span class="math inline">\(\text{pass@}K\)</span> directly as the sample maximum over <span class="math inline">\(K\)</span> generated candidates. In Chen et al.&nbsp;2021, when <span class="math inline">\(n \ge K\)</span> samples are drawn and <span class="math inline">\(c\)</span> pass, the unbiased estimator is <span class="math inline">\(1 - \binom{n-c}{K}/\binom{n}{K}\)</span>. For <span class="math inline">\(n = 5\)</span> samples with <span class="math inline">\(c = 1\)</span> passing solution, the sample maximum over all <span class="math inline">\(5\)</span> is <span class="math inline">\(1\)</span>, whereas unbiased <span class="math inline">\(\text{pass@}1 = 1 - \binom{4}{1}/\binom{5}{1} = 0.20\)</span> and <span class="math inline">\(\text{pass@}2 = 1 - \binom{4}{2}/\binom{5}{2} = 0.40\)</span>.)</em></li>
+<li><strong><code>GSM8K</code> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=14">slide 14</a>):</strong> Grade-school math word problems where the model generates a chain-of-thought and final numerical answer matched against the ground-truth answer.</li>
+</ul>
+<p>Welleck then organizes benchmark quality around <strong>six properties</strong> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15">slides, pp.&nbsp;15–28</a>):</p>
+<ol type="1">
+<li><strong>Breadth and diversity (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15">slide 15</a>):</strong> Benchmarks should cover the technical and non-technical prompt distribution users actually send (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15">Ni et al.&nbsp;2024</a>), from coding and physical sciences to law, daily life, and social dynamics.</li>
+<li><strong>Depth and difficulty (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=16">slide 16</a>):</strong> Questions must stay hard enough to separate strong from weak models. As <code>TriviaQA</code>, <code>MMLU</code>, <code>GSM8K</code>, and <code>MATH</code> climbed above <code>90%</code> between 2020 and 2025, evaluation shifted toward harder suites (<code>GPQA</code>, <code>SWE-bench Verified</code>, <code>AIME</code>, and <code>Humanity's Last Exam</code>).</li>
+<li><strong>Utility (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=17">slide 17</a>):</strong> A benchmark task is a proxy—worth solving because it provides a foundation for complex applications (e.g., financial analysis), mirrors real user queries (tutoring), or isolates a scientific question (<em>“Can an AI model reason?”</em>).</li>
+<li><strong>Robustness (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=18">slide 18</a>):</strong>
+<ul>
+<li><em>Input robustness (<code>GSM-Plus</code>):</em> Changing <code>"increased his speed"</code> to <code>"had to return and increased his speed"</code> flips distance from <code>8 + 5 = 13</code> miles to <code>8 - 5 = 3</code> miles, breaking models that match surface templates.</li>
+<li><em>Metric robustness (<code>HumanEval-Plus</code>):</em> Adding edge-case input <code>[6, 8, 1], [6, 8, 1]</code> catches <code>return list(set(common_elements))</code> returning <code>[8, 1, 6]</code> (unsorted) after passing the three original <code>HumanEval</code> tests.</li>
+</ul></li>
+<li><strong>Data uncontamination (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=19">slides, pp.&nbsp;19–21</a>):</strong>
+<ul>
+<li>On <code>GSM8k</code> vs.&nbsp;held-out <code>GSM1k</code> (<a href="https://arxiv.org/abs/2405.00332v1">Zhang et al.&nbsp;2024, v1 Fig. 6</a>; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=19">slide 19</a>), <strong>every one</strong> of the 24 plotted models with <code>40%–70%</code> <code>GSM8k</code> accuracy drops below the <span class="math inline">\(y = x\)</span> parity line on unseen <code>GSM1k</code> (for example, on Slide 19 / <code>v1 Fig. 6</code>, <code>Xwin-Math-13B-V1.0</code> drops <code>-10.2</code> pp from <code>63.1%</code> to <code>52.9%</code>, <code>Phi-2</code> drops <code>-7.4</code> pp from <code>56.9%</code> to <code>49.5%</code>, and <code>Mixtral-8x7B-Instruct-v0.1</code> drops <code>-4.7</code> pp from <code>64.1%</code> to <code>59.4%</code>; note that later paper revisions such as <code>v4</code> report <code>66.0% -&gt; 59.6%</code> for <code>Xwin-Math-13B-V1.0</code> under their standard-prompt table). While consistent drops below <span class="math inline">\(y = x\)</span> flag systematic overfitting or memorization concerns, a score gap alone does not identify how much of a model’s drop came from training-data exposure versus distribution differences.</li>
+<li>In <code>OpenWebMath</code> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=20">Azerbayev et al.</a>, <code>Llemma</code>), a web document dated <code>Feb 28, 2018</code> contains a verbatim <code>MATH</code> triangle problem and its <code>-120</code> answer.</li>
+<li><code>miniCTX</code> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=21">Hu et al.</a>) mitigates contamination via a <strong>rolling temporal split</strong>, compiling new benchmark releases (<code>miniCTX</code>, <code>miniCTX-v2</code>) strictly from Lean theorems published after the evaluated models’ training cutoffs (<code>GPT-4o</code> / <code>DeepSeek</code>, then subsequent future LLMs).</li>
+</ul></li>
+<li><strong>Efficiency vs.&nbsp;open-ended text judges (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=22">slides, pp.&nbsp;22–27</a>):</strong> Exact integer checks are fast and cheap, whereas hiring human experts to grade long chats is slow, expensive, and error-prone. Three options illustrate the open-ended text tradeoffs:</li>
+</ol>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Mechanism (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=24">Slides, pp.&nbsp;24–27</a>)</th>
+<th>Concrete Lecture Evidence</th>
+<th>Primary Pitfall</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Word overlap (<code>ROUGE</code>)</strong></td>
+<td>Counts <span class="math inline">\(n\)</span>-gram or LCS overlap against reference</td>
+<td><code>"Exercise improves mood and health."</code> (5 words) vs.&nbsp;<code>"Regular exercise benefits health and mood."</code> (6 words): <code>ROUGE-1</code> <span class="math inline">\(P=4/5, R=4/6, F_1=0.727\)</span>; <code>ROUGE-2</code> <span class="math inline">\(F_1=0.0\)</span>; <code>ROUGE-L</code> <span class="math inline">\(F_1=0.364\)</span></td>
+<td>Penalizes valid paraphrases with altered word order</td>
+</tr>
+<tr class="even">
+<td><strong><code>LLM-as-a-judge</code></strong></td>
+<td>Pairwise preference <span class="math inline">\(z \sim \text{LLM}(x, y_A, y_B; \text{prompt})\)</span></td>
+<td>On Japanese business etiquette (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=26">slides, pp.&nbsp;23, 26</a>), <code>GPT-4</code> chooses Assistant A when A is first and flips to Assistant B when B is first</td>
+<td>Position, verbosity, and self-preference biases</td>
+</tr>
+<tr class="odd">
+<td><strong>Human preference (<code>Chatbot Arena</code>)</strong></td>
+<td>Crowdsourced blind A/B votes aggregated into Elo scores</td>
+<td>Live <code>lmarena.ai</code> leaderboard (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=27">slide 27</a>)</td>
+<td>Expensive, slow, and skewed by arena prompt mix and formatting style</td>
+</tr>
+</tbody>
+</table>
+<p><em>(Note on <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=24">Slide 24</a>: For <code>ROUGE-2</code>, a 5-word prediction has <code>4</code> adjacent bigrams and a 6-word reference has <code>5</code>, though the slide prints <code>Precision: 0/5, Recall: 0/6</code> using word counts as denominators—either way <span class="math inline">\(F_1 = 0.0\)</span>. For <code>ROUGE-L</code>, because <code>and</code> precedes <code>health</code> in the prediction while <code>health</code> precedes <code>and</code> in the reference, the longest common subsequence truly has length <code>2</code> (<code>["exercise", "mood"]</code> or <code>["exercise", "and"]</code>), confirming Slide 24’s <span class="math inline">\(P=2/5, R=2/6, F_1=4/11 \approx 0.364\)</span>.)</em></p>
+</section>
+<section id="statistical-inference-turning-scores-into-conclusions" class="level2">
+<h2 class="anchored" data-anchor-id="statistical-inference-turning-scores-into-conclusions">Statistical inference: turning scores into conclusions</h2>
+<p>With benchmark validity in place, <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=29">slides 29–44</a> adapt <a href="https://arxiv.org/abs/2411.00640">Evan Miller (2024)</a> to ask what a score table actually proves. Suppose a leaderboard compares two <strong>hypothetical</strong> models, <code>"Galleon"</code> and <code>"Dreadnought"</code> (Miller Tables 1–2; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=30">slides 30, 33</a>):</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Benchmark</th>
+<th><span class="math inline">\(N\)</span></th>
+<th><code>"Galleon"</code> (SE)</th>
+<th><code>"Dreadnought"</code> (SE)</th>
+<th>Raw Difference</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>MATH</code></td>
+<td><code>5,000</code></td>
+<td><code>65.5%</code> (<code>0.7 pp</code>)</td>
+<td><code>63.0%</code> (<code>0.7 pp</code>)</td>
+<td><code>+2.5 pp</code></td>
+</tr>
+<tr class="even">
+<td><code>HumanEval</code></td>
+<td><code>164</code></td>
+<td><code>83.6%</code> (<code>3.2 pp</code>)</td>
+<td><code>86.7%</code> (<code>3.0 pp</code>)</td>
+<td><code>-3.1 pp</code></td>
+</tr>
+<tr class="odd">
+<td><code>MGSM</code></td>
+<td><code>2,500</code></td>
+<td><code>75.3%</code> (<code>0.9 pp</code>)</td>
+<td><code>78.0%</code> (<code>0.9 pp</code>)</td>
+<td><code>-2.7 pp</code></td>
+</tr>
+</tbody>
+</table>
+<p><em>(Note on a slide typo: <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=30">Slide 30</a> prints <code>87.7%</code> for Dreadnought on <code>HumanEval</code> alongside difference <code>-3.1%</code>, whereas <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=33">Slide 33</a> prints <code>86.7%</code>, matching <code>83.6% - 86.7% = -3.1 pp</code> and <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=40">Slide 40</a>.)</em></p>
+<p>At first glance, Dreadnought leads on two of three benchmarks. Adding standard errors changes the conclusion completely.</p>
+<section id="independent-questions-clt-and-bernoulli-standard-errors" class="level3">
+<h3 class="anchored" data-anchor-id="independent-questions-clt-and-bernoulli-standard-errors">Independent questions, CLT, and Bernoulli standard errors</h3>
+<p>Model a benchmark of <span class="math inline">\(N\)</span> (written <span class="math inline">\(n\)</span> in the sums below) independently drawn questions <span class="math inline">\(q_1, \dots, q_N\)</span> from an unseen super-population with true mean <span class="math inline">\(\mu = \mathbb{E}[s]\)</span> and observed sample mean <span class="math inline">\(\bar{s} = \frac{1}{n}\sum_{i=1}^n s_i\)</span> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=31">slides, pp.&nbsp;31–33</a>). Using the unbiased sample variance estimator <span class="math inline">\(\widehat{\operatorname{Var}}(s) = \frac{1}{n-1}\sum_{i=1}^n (s_i - \bar{s})^2\)</span>, the central limit theorem gives the standard error and large-sample normal <span class="math inline">\(95\%\)</span> confidence interval:</p>
+<p><span class="math display">\[
+\text{SE}_{\text{CLT}} = \sqrt{\frac{\widehat{\operatorname{Var}}(s)}{n}} = \sqrt{\frac{\frac{1}{n-1}\sum_{i=1}^n (s_i - \bar{s})^2}{n}}, \qquad \text{CI}_{95\%} = \bar{s} \pm 1.96 \times \text{SE}.
+\]</span></p>
+<p><em>(Slide 32 writes <span class="math inline">\(\operatorname{Var}(s)\)</span> for the sample variance <span class="math inline">\(\widehat{\operatorname{Var}}(s)\)</span> and uses the plug-in denominator <span class="math inline">\(n\)</span> in <span class="math inline">\(\text{SE}_{\text{Bernoulli}} = \sqrt{\bar{s}(1 - \bar{s})/n}\)</span>, whereas substituting binary <span class="math inline">\(s_i \in \{0, 1\}\)</span> into the <span class="math inline">\((n-1)\)</span> sample-variance formula gives <span class="math inline">\(\sqrt{\bar{s}(1 - \bar{s})/(n-1)}\)</span>.)</em> For <code>MATH</code> (<span class="math inline">\(N = 5{,}000\)</span>), the Bernoulli plug-in gives <span class="math inline">\(\sqrt{0.655 \times 0.345 / 5000} = 0.67\text{ pp} \approx 0.7\text{ pp}\)</span>, matching the table; for <code>HumanEval</code> (<span class="math inline">\(N = 164\)</span>), binary plug-in SEs are <code>2.89 pp</code> (Galleon) and <code>2.65 pp</code> (Dreadnought)—note that <span class="math inline">\(p(1-p)\)</span> is an <em>upper</em> bound on variance for any i.i.d. score in <span class="math inline">\([0, 1]\)</span> with mean <span class="math inline">\(p\)</span>, so Slide 33’s <code>3.2 pp</code> and <code>3.0 pp</code> come from Miller’s illustrative table rather than strict single-sample binary scoring.</p>
+</section>
+<section id="clustered-questions-inflate-naive-standard-errors" class="level3">
+<h3 class="anchored" data-anchor-id="clustered-questions-inflate-naive-standard-errors">Clustered questions inflate naive standard errors</h3>
+<p>Independence fails whenever multiple questions share a passage, template, or source problem—such as empirical Anthropic evaluations on <code>DROP</code> reading comprehension (<code>9,622</code> questions across <code>588</code> clusters), <code>RACE-H</code> (<code>3,498</code> questions across <code>1,045</code> clusters), or <code>MGSM</code> (<code>250</code> math problems each translated into <code>10</code> languages for <code>2,500</code> questions; Miller Tables 3–4, <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=35">slides, pp.&nbsp;35–36</a>). Because scores <span class="math inline">\(s_{i,c}\)</span> and <span class="math inline">\(s_{j,c}\)</span> for questions <span class="math inline">\(i, j\)</span> within the same cluster <span class="math inline">\(c\)</span> are positively correlated, cross-terms add directly to the variance:</p>
+<p><span class="math display">\[
+\text{SE}_{\text{clustered}} = \left(\text{SE}_{\text{CLT}}^2 + \frac{1}{n^2}\sum_{c}\sum_{i \in c}\sum_{j \in c,\, j \neq i}(s_{i,c} - \bar{s})(s_{j,c} - \bar{s})\right)^{1/2}.
+\]</span></p>
+<p>On <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=36">Slide 36</a>, accounting for clusters widens <code>DROP</code>’s standard error from <code>0.44</code> to <code>1.34</code> F1 points (<code>3.05x</code>), <code>MGSM</code>’s from <code>0.86 pp</code> to <code>1.62 pp</code> (<code>1.88x</code>), and <code>RACE-H</code>’s from <code>0.46 pp</code> to <code>0.51 pp</code> (<code>1.10x</code> as printed on Slide 36; recomputing directly from the displayed 2-decimal values gives <span class="math inline">\(0.51/0.46 = 1.11\text{x}\)</span>). On <code>MGSM</code>, Galleon (<code>75.3%</code> ± <code>1.6 pp</code>) and Dreadnought (<code>78.0%</code> ± <code>1.5 pp</code>) now overlap well inside two standard errors.</p>
+</section>
+<section id="unpaired-vs.-paired-model-comparisons" class="level3">
+<h3 class="anchored" data-anchor-id="unpaired-vs.-paired-model-comparisons">Unpaired vs.&nbsp;paired model comparisons</h3>
+<p>To test the null hypothesis <span class="math inline">\(H_0: \mu_A - \mu_B = 0\)</span> with estimate <span class="math inline">\(\hat{\mu}_{A-B} = \hat{\mu}_A - \hat{\mu}_B\)</span>:</p>
+<ul>
+<li><strong>Unpaired test (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=37">slide 37</a>):</strong> Treats the two evaluations as independent, yielding <span class="math inline">\(\text{SE}_{A-B} = \sqrt{\text{SE}_A^2 + \text{SE}_B^2}\)</span>, <span class="math inline">\(z_{A-B} = \hat{\mu}_{A-B}/\text{SE}_{A-B}\)</span>, and <span class="math inline">\(\text{CI}_{A-B,95\%} = \hat{\mu}_{A-B} \pm 1.96 \times \text{SE}_{A-B}\)</span>.</li>
+<li><strong>Paired test (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=39">slides, pp.&nbsp;39–40</a>):</strong> When both systems run on the <strong>same</strong> questions <span class="math inline">\((x_i, y_{A,i}, y_{B,i})\)</span>, compute the per-question difference <span class="math inline">\(s_{A-B,i} = s_{A,i} - s_{B,i}\)</span> first and estimate its sample variance: <span class="math display">\[
+\text{SE}_{A-B,\text{paired}} = \sqrt{\frac{\widehat{\operatorname{Var}}(s_{A-B})}{n}} = \sqrt{\frac{\frac{1}{n-1}\sum_{i=1}^n (s_{A-B,i} - \bar{s}_{A-B})^2}{n}}.
+\]</span> Because <span class="math inline">\(\operatorname{Var}(s_A - s_B) = \operatorname{Var}(s_A) + \operatorname{Var}(s_B) - 2\operatorname{Cov}(s_A, s_B)\)</span>, positive correlation between models cancels shared question-difficulty noise. Crucially, when questions are clustered—as in <code>MGSM</code>—one must first form the paired differences <span class="math inline">\(s_{A-B, i}\)</span> and then apply the <strong>clustered</strong> SE formula across the <code>250</code> original source problems rather than applying the i.i.d. paired formula to all <code>2,500</code> translations.</li>
+</ul>
+<p><em>(Constructed worked check, not lecture data: Suppose <span class="math inline">\(n = 4\)</span> independent binary questions yield <span class="math inline">\(s_A = (1, 1, 0, 0)\)</span> with <span class="math inline">\(\bar{s}_A = 0.50\)</span> and <span class="math inline">\(s_B = (1, 0, 0, 0)\)</span> with <span class="math inline">\(\bar{s}_B = 0.25\)</span>. Treating them as unpaired gives <span class="math inline">\(\text{SE}_A = \sqrt{(1/3)/4} \approx 0.2887\)</span>, <span class="math inline">\(\text{SE}_B = \sqrt{0.25/4} = 0.2500\)</span>, and <span class="math inline">\(\text{SE}_{A-B,\text{unpaired}} = \sqrt{1/12 + 1/16} \approx 0.3819\)</span>. Pairing question-by-question gives <span class="math inline">\(s_{A-B} = (0, 1, 0, 0)\)</span>, sample variance <span class="math inline">\(0.25\)</span>, and <span class="math inline">\(\text{SE}_{A-B,\text{paired}} = \sqrt{0.25/4} = 0.2500\)</span>—a <code>34.5%</code> smaller standard error.)</em></p>
+<p>Applying the paired analysis (with clustering on <code>MGSM</code>) to the hypothetical Galleon minus Dreadnought comparison on <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=40">Slide 40</a> (Miller Table 5) flips the naive leaderboard reading:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Benchmark</th>
+<th>Unpaired SE (derived from Slide 33/36)</th>
+<th>Paired SE (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=40">Slide 40</a>)</th>
+<th>Correlation <span class="math inline">\(\rho\)</span></th>
+<th>Paired Difference &amp; 95% CI</th>
+<th>Conclusion</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>MATH</code></td>
+<td><code>0.99 pp</code></td>
+<td><code>0.7 pp</code></td>
+<td><code>0.50</code></td>
+<td><code>+2.5 pp</code> (<code>+1.2</code> to <code>+3.8</code> pp)</td>
+<td><strong>Significant</strong> (<code>Galleon</code> wins)</td>
+</tr>
+<tr class="even">
+<td><code>HumanEval</code></td>
+<td><code>4.39 pp</code></td>
+<td><code>2.1 pp</code> (see note)</td>
+<td><code>0.64</code></td>
+<td><code>-3.1 pp</code> (<code>-7.2</code> to <code>+1.0</code> pp)</td>
+<td>Includes <code>0</code> (not significant)</td>
+</tr>
+<tr class="odd">
+<td><code>MGSM</code></td>
+<td><code>2.19 pp</code> (clustered)</td>
+<td><code>1.7 pp</code></td>
+<td><code>0.37</code></td>
+<td><code>-2.7 pp</code> (<code>-6.1</code> to <code>+0.7</code> pp)</td>
+<td>Includes <code>0</code> (not significant)</td>
+</tr>
+</tbody>
+</table>
+<p><em>(Note on <code>HumanEval</code> paired SE consistency: Using Slide 33’s marginal SEs <code>3.2 pp</code> and <code>3.0 pp</code> with Slide 40’s <span class="math inline">\(\rho = 0.64\)</span>, <span class="math inline">\(\sqrt{3.2^2 + 3.0^2 - 2(0.64)(3.2)(3.0)} = 2.64\text{ pp}\)</span>, whereas Slide 40 / Miller Table 5 prints <code>2.1 pp</code> alongside CI <code>(-7.2, +1.0)</code> pp, which aligns with <code>1.96 × 2.1 ≈ 4.1</code> pp.&nbsp;We retain <code>(-7.2, +1.0)</code> pp as quoted from the slide; under either <code>2.1 pp</code> or <code>2.64 pp</code>, the interval crosses zero.)</em> Out of three hypothetical benchmarks where Dreadnought appeared ahead 2-to-1, <strong>only Galleon’s <code>+2.5 pp</code> advantage on <code>MATH</code> is statistically distinguishable from sampling noise</strong>.</p>
+</section>
+<section id="variance-reduction-and-sample-size-scaling" class="level3">
+<h3 class="anchored" data-anchor-id="variance-reduction-and-sample-size-scaling">Variance reduction and sample-size scaling</h3>
+<p>Finally, for <span class="math inline">\(n\)</span> independent questions, <span class="math inline">\(\operatorname{Var}(\hat{\mu}) = \operatorname{Var}(s)/n\)</span>, so standard error decays as <span class="math inline">\(1/\sqrt{n}\)</span> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=42">slides, pp.&nbsp;42–43</a>). Halving an error bar at fixed accuracy <span class="math inline">\(p\)</span> requires <strong>four times</strong> as many independent questions (as shown by Slide 43’s analytic Bernoulli curve at <span class="math inline">\(p = 0.86\)</span>). By contrast, averaging multiple stochastic decodes on a fixed set of <span class="math inline">\(n\)</span> questions reduces only within-question decoding variance—the between-question sampling variance remains governed by <span class="math inline">\(n\)</span> (and cluster structure).</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="anlp13-assets/se-scaling-and-contamination-gap.png" class="lightbox" data-gallery="quarto-lightbox-gallery-3" title="Analytic Bernoulli standard error scaling (Slide 43) and GSM8k vs.&nbsp;GSM1k held-out score drops (Slide 19). Left: On log10 axes at p = 0.86, quadrupling independent n from 500 to 2,000 cuts SE in half from 0.0155 to 0.0078. Right: Seven named models from Slide 19 (Zhang et al.&nbsp;2024 v1 Fig. 6) all score below the y = x parity line on held-out GSM1k, dropping by 2.2 to 10.2 percentage points."><img src="anlp13-assets/se-scaling-and-contamination-gap.png" class="img-fluid figure-img" alt="Two-panel chart titled Halving Standard Error Needs 4x Questions; Held-Out GSM1k Drops. Left log10-log10 panel plots Slide 43 analytic Bernoulli SE at p=0.86 across n=100 (0.0347), 156 (0.0278), 500 (0.0155), 1,000 (0.0110), 2,000 (0.0078), and 5,000 (0.0049), noting that 4x independent questions halves SE. Right scatter panel plots seven named models from Slide 19 (Zhang et al. v1 Fig. 6) on GSM8k versus GSM1k (axis range 38% to 68%): all points fall below the y=x diagonal, including Mistral-7B-Inst-v0.2 (-2.7 pp), Llama-3-8B (-5.7 pp), Xwin-Math-7B (-10.1 pp), Llama-2-70b (-2.2 pp), Phi-2 (-7.4 pp), Xwin-Math-13B (-10.2 pp), and Mixtral-8x7B-Inst (-4.7 pp)."></a></p>
+<figcaption>Analytic Bernoulli standard error scaling (Slide 43) and GSM8k vs.&nbsp;GSM1k held-out score drops (Slide 19). Left: On log10 axes at p = 0.86, quadrupling independent n from 500 to 2,000 cuts SE in half from 0.0155 to 0.0078. Right: Seven named models from Slide 19 (Zhang et al.&nbsp;2024 v1 Fig. 6) all score below the y = x parity line on held-out GSM1k, dropping by 2.2 to 10.2 percentage points.</figcaption>
+</figure>
+</div>
+</section>
+</section>
+<section id="sources-and-verified-checks" class="level2">
+<h2 class="anchored" data-anchor-id="sources-and-verified-checks">Sources and verified checks</h2>
+<ul>
+<li><strong>Primary lecture materials:</strong> <a href="https://cmu-l3.github.io/anlp-fall2025/">CMU CS11-711 Advanced NLP Fall 2025 schedule</a> (Lecture 13, <em>Evaluation Techniques</em>, Oct 7, 2025, Sean Welleck), <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf">slides PDF (45 pp.)</a>, and <a href="https://github.com/cmu-l3/anlp-fall2025-code/tree/main/13_evaluation">syllabus code link <code>13_evaluation</code></a> (no public lecture recording link is listed on the official Fall 2025 schedule).</li>
+<li><strong>Statistical framework:</strong> Evan Miller (2024), <a href="https://arxiv.org/abs/2411.00640"><em>Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations</em></a> (<code>arXiv:2411.00640</code>).</li>
+<li><strong>Benchmark &amp; empirical sources cited on slides:</strong> <code>AlphaCode</code> (<a href="https://arxiv.org/abs/2203.07814">Li et al.&nbsp;2022</a>), <code>GSM1k</code> (<a href="https://arxiv.org/abs/2405.00332v1">Zhang et al.&nbsp;2024 v1</a>), <code>Llemma / OpenWebMath</code> (Azerbayev et al., slide 20), <code>miniCTX</code> (<a href="https://arxiv.org/abs/2408.03350">Hu et al.</a>, slide 21), <code>GSM-Plus</code> and <code>HumanEval-Plus</code> (slide 18), and <code>Chatbot Arena</code> (<code>lmarena.ai</code>, slide 27).</li>
+<li><strong>Figure provenance and arithmetic checks:</strong> Original figures and numerical checks live in <code>ML/NLP/anlp13-assets/create_figures.py</code> and <code>ML/NLP/anlp13-assets/manifest.json</code>. Constructed checks (the 5-sample <code>pass@K</code> example and 4-question paired SE example) are explicitly labeled and separated from slide-reported measurements.</li>
+</ul>
+
+
+<!-- -->
+
+<nav class="reader-links" aria-label="Stay connected with Chao">
+  <p class="reader-links-eyebrow">Beyond the blog</p>
+  <p class="reader-links-title">Stay connected with Chao</p>
+  <p class="reader-links-intro">Follow my ideas, say hello, or explore what I’m building.</p>
+  <div class="reader-links-items">
+    <a class="reader-card reader-card-x" href="https://x.com/ickma2311" target="_blank" rel="noopener noreferrer">
+      <span class="reader-card-icon" aria-hidden="true"><svg viewbox="0 0 24 24" fill="currentColor"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l8.2-9.4L.8 2h6.5l5.8 7.6L18.9 2Zm-1.1 18h1.7L6.4 3.9H4.6L17.8 20Z"></path></svg></span>
+      <span class="reader-card-arrow" aria-hidden="true">↗</span>
+      <span class="reader-card-name">X / Twitter</span>
+      <span class="reader-card-description">Notes, ideas &amp; things I’m learning.</span>
+      <span class="reader-card-action">Follow @ickma2311</span>
+    </a>
+    <a class="reader-card reader-card-linkedin" href="https://www.linkedin.com/in/chao-ma-929839241/" target="_blank" rel="noopener noreferrer">
+      <span class="reader-card-icon" aria-hidden="true"><svg viewbox="0 0 24 24" fill="currentColor"><path d="M20.45 2H3.55C2.69 2 2 2.68 2 3.52v16.96c0 .84.69 1.52 1.55 1.52h16.9c.86 0 1.55-.68 1.55-1.52V3.52c0-.84-.69-1.52-1.55-1.52ZM7.93 18.75H4.98V9.2h2.95v9.55ZM6.45 7.89a1.71 1.71 0 1 1 0-3.42 1.71 1.71 0 0 1 0 3.42Zm12.3 10.86H15.8V14.1c0-1.11-.02-2.54-1.55-2.54-1.55 0-1.79 1.21-1.79 2.46v4.73H9.51V9.2h2.83v1.3h.04c.39-.74 1.36-1.52 2.79-1.52 2.98 0 3.58 1.96 3.58 4.5v5.27Z"></path></svg></span>
+      <span class="reader-card-arrow" aria-hidden="true">↗</span>
+      <span class="reader-card-name">LinkedIn</span>
+      <span class="reader-card-description">Let’s connect over AI, learning &amp; work.</span>
+      <span class="reader-card-action">Connect with me</span>
+    </a>
+    <a class="reader-card reader-card-daily" href="https://dailychat.net/" target="_blank" rel="noopener">
+      <span class="reader-card-icon" aria-hidden="true"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"></path><path d="m13 7-4 5h4l-2 3 5-5h-4l1-3Z"></path></svg></span>
+      <span class="reader-card-arrow" aria-hidden="true">↗</span>
+      <span class="reader-card-name">DailyChat</span>
+      <span class="reader-card-description">Your quick read on AI &amp; tech.</span>
+      <span class="reader-card-action">Explore DailyChat</span>
+    </a>
+  </div>
+</nav>
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const detailsSrc = window.document.querySelectorAll(".cell > details > .sourceCode");
+        for (let i=0; i<detailsSrc.length; i++) {
+          const details = detailsSrc[i].parentElement;
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell > .sourceCode");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/ickma2311\.github\.io");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<input type="hidden" id="giscus-base-theme" value="light">
+<input type="hidden" id="giscus-alt-theme" value="light">
+<script>
+  function loadGiscus() {
+    // Function to get the theme based on body class
+    const getTheme = () => {
+      let baseTheme = document.getElementById('giscus-base-theme').value;
+      let altTheme = document.getElementById('giscus-alt-theme').value;
+      return document.body.classList.contains('quarto-dark') ? altTheme : baseTheme;
+    };
+    const script = document.createElement("script");
+    script.src = "https://giscus.app/client.js";
+    script.async = true;
+    script.dataset.repo = "ickma2311/ickma2311.github.io";
+    script.dataset.repoId = "R_kgDOOzbaAg";
+    script.dataset.category = "Comments";
+    script.dataset.categoryId = "DIC_kwDOOzbaAs4CxPFj";
+    script.dataset.mapping = "pathname";
+    script.dataset.reactionsEnabled = "1";
+    script.dataset.emitMetadata = "0";
+    script.dataset.inputPosition = "top";
+    script.dataset.theme = getTheme();
+    script.dataset.lang = "en";
+    script.crossOrigin = "anonymous";
+    // Append the script to the desired div instead of at the end of the body
+    document.getElementById("quarto-content").appendChild(script);
+  }
+  loadGiscus();
+</script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Why Benchmark Leaderboards Need Statistical Error Bars"</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="an">subtitle:</span><span class="co"> "CMU Advanced NLP · Lecture 13: Evaluation and Benchmarks"</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="an">author:</span><span class="co"> "Chao Ma"</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="an">date:</span><span class="co"> "2026-11-29"</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="an">categories:</span><span class="co"> [NLP, Evaluation, Benchmarks, Statistics, Confidence Intervals]</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="an">description:</span><span class="co"> "Why lower cross-entropy loss does not guarantee higher downstream task performance, how six benchmark properties govern evaluation validity, and why clustered and paired standard errors overturn naive leaderboard rankings."</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="an">toc:</span><span class="co"> true</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="an">lightbox:</span><span class="co"> true</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="an">format:</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="co">  html:</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="co">    code-fold: false</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="co">    include-in-header:</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="co">      text: |</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="co">        &lt;style&gt;</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="co">        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="co">        main p, main li { overflow-wrap:anywhere; }</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="co">        &lt;/style&gt;</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="an">execute:</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="co">  enabled: false</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="an">image:</span><span class="co"> anlp13-assets/paired-ci-and-clustering.png</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="an">resources:</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="co">  - anlp13-assets/create_figures.py</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a><span class="co">  - anlp13-assets/manifest.json</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>Training loss tells us how closely a language model $p_\theta$ fits a token distribution, not whether it solves downstream tasks reliably. Yet once we evaluate models on finite benchmark suites, bare percentage leaderboards introduce a second trap: treating noisy sample averages as deterministic rankings.</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>Sean Welleck's Lecture 13 on the <span class="co">[</span><span class="ot">CMU Advanced NLP Fall 2025 schedule</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/)</span> (<span class="co">[</span><span class="ot">slides PDF, 45 pp.</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf)</span>; <span class="co">[</span><span class="ot">code link `13_evaluation`</span><span class="co">](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/13_evaluation)</span>) connects benchmark design to statistical inference in three stages:</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**From loss to downstream evaluation:** Why lower training or validation negative log-likelihood can diverge from task metrics, and how a benchmark $(D, m)$ approximates expected downstream performance (<span class="co">[</span><span class="ot">slides, pp. 3–14</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=3)</span>).</span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Six properties of reliable benchmarks:** Breadth, difficulty, utility, robustness, data uncontamination, and evaluation efficiency—comparing exact match, <span class="in">`ROUGE`</span>, <span class="in">`LLM-as-a-judge`</span>, and human preference arenas (<span class="co">[</span><span class="ot">slides, pp. 15–28</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15)</span>).</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Statistical error bars and hypothesis tests (Miller 2024):** Why naive independent standard errors underestimate uncertainty on empirical clustered benchmarks by up to <span class="in">`3.05x`</span>, how paired comparisons isolate true gaps in hypothetical and real evaluations, and how independent sample size scales standard error as $1/\sqrt{n}$ (<span class="co">[</span><span class="ot">slides, pp. 29–44</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=29)</span>; <span class="co">[</span><span class="ot">Miller 2024</span><span class="co">](https://arxiv.org/abs/2411.00640)</span>).</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="al">![Hypothetical paired 95% confidence intervals (left, Miller Table 5 / Slide 40) and empirical clustered standard errors on Anthropic evaluations (right, Miller Table 4 / Slide 36). Left: For the hypothetical Galleon minus Dreadnought comparison, only MATH (+2.5 pp, 95% CI (+1.2, +3.8) pp) excludes zero; HumanEval (-3.1 pp, 95% CI (-7.2, +1.0) pp) and MGSM (-2.7 pp, 95% CI (-6.1, +0.7) pp) cross zero. Right: On empirical evaluations, naive i.i.d. SE_CLT underestimates SE_clustered by 3.05x on DROP (F1 pts), 1.88x on MGSM (pp), and 1.10x as printed on RACE-H (pp).](anlp13-assets/paired-ci-and-clustering.png)</span>{fig-alt="Two-panel chart titled Error Bars Overturn Naive Leaderboard Rankings with bold green subtitle Only MATH (+2.5 pp) Excludes Zero; Clustering Widens Real Evals Up to 3.05x. Panel A shows hypothetical paired 95% confidence intervals for Galleon minus Dreadnought: MATH at +2.5 pp (+1.2 to +3.8 pp, significant), HumanEval at -3.1 pp (-7.2 to +1.0 pp, crosses zero), and MGSM at -2.7 pp (-6.1 to +0.7 pp, crosses zero). Panel B shows empirical zero-baseline bars comparing Naive SE_CLT against SE_clustered: DROP rises from 0.44 to 1.34 F1 pts (3.05x), MGSM from 0.86 to 1.62 pp (1.88x), and RACE-H from 0.46 to 0.51 pp (1.10x)."}</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="fu">## Why loss is not enough for downstream evaluation</span></span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a>Given a language model $p_\theta$ and dataset $\mathcal{D} = <span class="sc">\{</span>(x_i, y_i)<span class="sc">\}</span>_{i=1}^n$, the per-example negative log-likelihood is $-\log p_\theta(y_i \mid x_i)$ ([slide 3](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=3)), giving dataset average loss $\mathcal{L}(\theta; \mathcal{D}) = -\frac{1}{n}\sum_{i=1}^n \log p_\theta(y_i \mid x_i)$ (or token-normalized cross-entropy). Two empirical plots in the lecture show why lower loss does not automatically imply higher task accuracy:</span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**LLaMA training loss vs. `SIQA` accuracy ([slides, pp. 4–5](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=4)):** Near <span class="in">`1,000`</span> billion pretraining tokens on Slide 4, <span class="in">`LLaMA 33B`</span> maintains visibly lower training loss than <span class="in">`LLaMA 13B`</span> (read visually around <span class="in">`1.67`</span> vs. <span class="in">`1.73`</span>). Yet on downstream <span class="in">`SIQA`</span> accuracy, the <span class="in">`13B`</span> and <span class="in">`33B`</span> curves cross repeatedly near <span class="in">`49%–51%`</span>, undermining the simple claim that lower pretraining loss makes <span class="in">`33B`</span> uniformly better on every task.</span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**AlphaCode fine-tuning ([Li et al. 2022](https://arxiv.org/abs/2203.07814); [slide 6](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=6)):** After roughly <span class="in">`50k`</span> fine-tuning steps out to <span class="in">`800k`</span>, validation loss trends upward with local fluctuations from ~<span class="in">`0.455`</span> toward ~<span class="in">`0.495`</span>, while the dashed <span class="in">`Solve rate (fit)`</span> curve (<span class="in">`10@1024`</span> in <span class="co">[</span><span class="ot">Li et al. 2022, §6.5 &amp; Fig. 13</span><span class="co">](https://arxiv.org/abs/2203.07814)</span>) climbs from <span class="in">`&lt;6%`</span> toward <span class="in">`~9.5%`</span>. Loss tracks full-sequence token likelihood across all tokens, whereas code solve rate rewards producing passing programs within the sampling budget.</span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>To evaluate real task behavior, we introduce an inference algorithm $g(p_\theta, x)$ (such as greedy decoding, chain-of-thought sampling, or best-of-$K$), a task metric $m(y, \hat{y}) \to \mathbb{R}$, and a distribution $p(D)$ over task datasets (<span class="co">[</span><span class="ot">slide 8</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=8)</span>):</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>\mathbb{E}_{D \sim p(D)}\,\mathbb{E}_{x, y \sim D}\,\mathbb{E}_{\hat{y} \sim g(p_\theta, x)}<span class="sc">\!</span>\big<span class="co">[</span><span class="ot">m(y, \hat{y})\big</span><span class="co">]</span>.</span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a>Because $p(D)$ is unobserved, we approximate this expectation with a finite suite of benchmarks $(D, m)$—for example, Table 2 of the Llama 3 report spanning General (<span class="in">`MMLU`</span>, <span class="in">`MMLU-Pro`</span>, <span class="in">`IFEval`</span>), Code (<span class="in">`HumanEval`</span>, <span class="in">`MBPP EvalPlus`</span>), Math (<span class="in">`GSM8K`</span>, <span class="in">`MATH`</span>), Reasoning (<span class="in">`ARC Challenge`</span>, <span class="in">`GPQA`</span>), Tool use (<span class="in">`BFCL`</span>, <span class="in">`Nexus`</span>), Long context (<span class="in">`ZeroSCROLLS/QuALITY`</span>, <span class="in">`InfiniteBench/En.MC`</span>, <span class="in">`NIH/Multi-needle`</span>), and Multilingual (<span class="in">`MGSM`</span>) (<span class="co">[</span><span class="ot">slides, pp. 9–11</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=9)</span>).</span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a><span class="al">![Three downstream evaluation pathways, concrete metrics, lecture failure modes, and mitigations. Columns 1–2 and miniCTX come from CMU ANLP Lecture 13 (Slides 4–28); Column 3 entries marked Practice summarize author-noted evaluation safeguards rather than explicit slide prescriptions.](anlp13-assets/evaluation-pipeline-and-failure-modes.png)</span>{fig-alt="Three-row pipeline diagram titled Evaluation Choices Trade Speed Against Validity and Leakage. Left System and Task box feeds three rows: Verifiable Match or Exec (MMLU exact match, HumanEval pass@K) leading to Score Gap and Edge Cases (GSM8k &gt; GSM1k, Llemma, GSM-Plus, HumanEval+) and miniCTX temporal split plus practice safeguards; Automated Text Proxy (ROUGE, LLM Judge) leading to Surface and Order Bias (paraphrase zeros, GPT-4 position flip) and practice order swapping; Human Preference Vote (Chatbot Arena Elo) leading to Cost and Prompt Skew and practice prompt stratification plus paired SEs with defined estimand."}</span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a><span class="fu">## Task metrics and the six properties of good benchmarks</span></span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a>The lecture illustrates exact-match and execution metrics across three flagship benchmarks (<span class="co">[</span><span class="ot">slides, pp. 12–14</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=12)</span>):</span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`MMLU` ([slide 12](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=12)):** Multiple-choice questions across <span class="in">`57`</span> subjects where the model outputs <span class="in">`A`</span>, <span class="in">`B`</span>, <span class="in">`C`</span>, or <span class="in">`D`</span>, scored by exact match $m(y, \hat{y}) = \mathbf{1}<span class="co">[</span><span class="ot">y = \hat{y}</span><span class="co">]</span>$.</span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`HumanEval` ([slide 13](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=13)):** LeetCode-style Python problems where a sample passes only if it clears every unit test, and $\text{pass@}K$ checks whether any of $K$ candidates passes:</span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a>  $$</span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a>  m(y, \hat{y}) = \prod_{j=1}^{\text{numtests}} \mathbf{1}<span class="co">[</span><span class="ot">\hat{y}\text{ passes test } j</span><span class="co">]</span>, \qquad \text{pass@}K(y, <span class="sc">\{</span>y_1, \dots, y_K<span class="sc">\}</span>) = \max\big(m(y, y_1), \dots, m(y, y_K)\big).</span>
+<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>  $$</span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a>  *(Constructed worked check, not lecture data: Slide 13 writes $\text{pass@}K$ directly as the sample maximum over $K$ generated candidates. In Chen et al. 2021, when $n \ge K$ samples are drawn and $c$ pass, the unbiased estimator is $1 - \binom{n-c}{K}/\binom{n}{K}$. For $n = 5$ samples with $c = 1$ passing solution, the sample maximum over all $5$ is $1$, whereas unbiased $\text{pass@}1 = 1 - \binom{4}{1}/\binom{5}{1} = 0.20$ and $\text{pass@}2 = 1 - \binom{4}{2}/\binom{5}{2} = 0.40$.)*</span>
+<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**`GSM8K` ([slide 14](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=14)):** Grade-school math word problems where the model generates a chain-of-thought and final numerical answer matched against the ground-truth answer.</span>
+<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a>Welleck then organizes benchmark quality around **six properties** (<span class="co">[</span><span class="ot">slides, pp. 15–28</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15)</span>):</span>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**Breadth and diversity ([slide 15](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15)):** Benchmarks should cover the technical and non-technical prompt distribution users actually send (<span class="co">[</span><span class="ot">Ni et al. 2024</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=15)</span>), from coding and physical sciences to law, daily life, and social dynamics.</span>
+<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Depth and difficulty ([slide 16](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=16)):** Questions must stay hard enough to separate strong from weak models. As <span class="in">`TriviaQA`</span>, <span class="in">`MMLU`</span>, <span class="in">`GSM8K`</span>, and <span class="in">`MATH`</span> climbed above <span class="in">`90%`</span> between 2020 and 2025, evaluation shifted toward harder suites (<span class="in">`GPQA`</span>, <span class="in">`SWE-bench Verified`</span>, <span class="in">`AIME`</span>, and <span class="in">`Humanity's Last Exam`</span>).</span>
+<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Utility ([slide 17](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=17)):** A benchmark task is a proxy—worth solving because it provides a foundation for complex applications (e.g., financial analysis), mirrors real user queries (tutoring), or isolates a scientific question (*"Can an AI model reason?"*).</span>
+<span id="cb1-71"><a href="#cb1-71" aria-hidden="true" tabindex="-1"></a><span class="ss">4. </span>**Robustness ([slide 18](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=18)):**</span>
+<span id="cb1-72"><a href="#cb1-72" aria-hidden="true" tabindex="-1"></a><span class="ss">   - </span>*Input robustness (`GSM-Plus`):* Changing <span class="in">`"increased his speed"`</span> to <span class="in">`"had to return and increased his speed"`</span> flips distance from <span class="in">`8 + 5 = 13`</span> miles to <span class="in">`8 - 5 = 3`</span> miles, breaking models that match surface templates.</span>
+<span id="cb1-73"><a href="#cb1-73" aria-hidden="true" tabindex="-1"></a><span class="ss">   - </span>*Metric robustness (`HumanEval-Plus`):* Adding edge-case input <span class="in">`[6, 8, 1], [6, 8, 1]`</span> catches <span class="in">`return list(set(common_elements))`</span> returning <span class="in">`[8, 1, 6]`</span> (unsorted) after passing the three original <span class="in">`HumanEval`</span> tests.</span>
+<span id="cb1-74"><a href="#cb1-74" aria-hidden="true" tabindex="-1"></a><span class="ss">5. </span>**Data uncontamination ([slides, pp. 19–21](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=19)):**</span>
+<span id="cb1-75"><a href="#cb1-75" aria-hidden="true" tabindex="-1"></a><span class="ss">   - </span>On <span class="in">`GSM8k`</span> vs. held-out <span class="in">`GSM1k`</span> (<span class="co">[</span><span class="ot">Zhang et al. 2024, v1 Fig. 6</span><span class="co">](https://arxiv.org/abs/2405.00332v1)</span>; <span class="co">[</span><span class="ot">slide 19</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=19)</span>), **every one** of the 24 plotted models with <span class="in">`40%–70%`</span> <span class="in">`GSM8k`</span> accuracy drops below the $y = x$ parity line on unseen <span class="in">`GSM1k`</span> (for example, on Slide 19 / <span class="in">`v1 Fig. 6`</span>, <span class="in">`Xwin-Math-13B-V1.0`</span> drops <span class="in">`-10.2`</span> pp from <span class="in">`63.1%`</span> to <span class="in">`52.9%`</span>, <span class="in">`Phi-2`</span> drops <span class="in">`-7.4`</span> pp from <span class="in">`56.9%`</span> to <span class="in">`49.5%`</span>, and <span class="in">`Mixtral-8x7B-Instruct-v0.1`</span> drops <span class="in">`-4.7`</span> pp from <span class="in">`64.1%`</span> to <span class="in">`59.4%`</span>; note that later paper revisions such as <span class="in">`v4`</span> report <span class="in">`66.0% -&gt; 59.6%`</span> for <span class="in">`Xwin-Math-13B-V1.0`</span> under their standard-prompt table). While consistent drops below $y = x$ flag systematic overfitting or memorization concerns, a score gap alone does not identify how much of a model's drop came from training-data exposure versus distribution differences.</span>
+<span id="cb1-76"><a href="#cb1-76" aria-hidden="true" tabindex="-1"></a><span class="ss">   - </span>In <span class="in">`OpenWebMath`</span> (<span class="co">[</span><span class="ot">Azerbayev et al.</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=20)</span>, <span class="in">`Llemma`</span>), a web document dated <span class="in">`Feb 28, 2018`</span> contains a verbatim <span class="in">`MATH`</span> triangle problem and its <span class="in">`-120`</span> answer.</span>
+<span id="cb1-77"><a href="#cb1-77" aria-hidden="true" tabindex="-1"></a><span class="ss">   - </span><span class="in">`miniCTX`</span> (<span class="co">[</span><span class="ot">Hu et al.</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=21)</span>) mitigates contamination via a **rolling temporal split**, compiling new benchmark releases (<span class="in">`miniCTX`</span>, <span class="in">`miniCTX-v2`</span>) strictly from Lean theorems published after the evaluated models' training cutoffs (<span class="in">`GPT-4o`</span> / <span class="in">`DeepSeek`</span>, then subsequent future LLMs).</span>
+<span id="cb1-78"><a href="#cb1-78" aria-hidden="true" tabindex="-1"></a><span class="ss">6. </span>**Efficiency vs. open-ended text judges ([slides, pp. 22–27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=22)):** Exact integer checks are fast and cheap, whereas hiring human experts to grade long chats is slow, expensive, and error-prone. Three options illustrate the open-ended text tradeoffs:</span>
+<span id="cb1-79"><a href="#cb1-79" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-80"><a href="#cb1-80" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Method <span class="pp">|</span> Mechanism (<span class="co">[</span><span class="ot">Slides, pp. 24–27</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=24)</span>) <span class="pp">|</span> Concrete Lecture Evidence <span class="pp">|</span> Primary Pitfall <span class="pp">|</span></span>
+<span id="cb1-81"><a href="#cb1-81" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|</span></span>
+<span id="cb1-82"><a href="#cb1-82" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Word overlap (`ROUGE`)** <span class="pp">|</span> Counts $n$-gram or LCS overlap against reference <span class="pp">|</span> <span class="in">`"Exercise improves mood and health."`</span> (5 words) vs. <span class="in">`"Regular exercise benefits health and mood."`</span> (6 words): <span class="in">`ROUGE-1`</span> $P=4/5, R=4/6, F_1=0.727$; <span class="in">`ROUGE-2`</span> $F_1=0.0$; <span class="in">`ROUGE-L`</span> $F_1=0.364$ <span class="pp">|</span> Penalizes valid paraphrases with altered word order <span class="pp">|</span></span>
+<span id="cb1-83"><a href="#cb1-83" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **`LLM-as-a-judge`** <span class="pp">|</span> Pairwise preference $z \sim \text{LLM}(x, y_A, y_B; \text{prompt})$ <span class="pp">|</span> On Japanese business etiquette (<span class="co">[</span><span class="ot">slides, pp. 23, 26</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=26)</span>), <span class="in">`GPT-4`</span> chooses Assistant A when A is first and flips to Assistant B when B is first <span class="pp">|</span> Position, verbosity, and self-preference biases <span class="pp">|</span></span>
+<span id="cb1-84"><a href="#cb1-84" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Human preference (`Chatbot Arena`)** <span class="pp">|</span> Crowdsourced blind A/B votes aggregated into Elo scores <span class="pp">|</span> Live <span class="in">`lmarena.ai`</span> leaderboard (<span class="co">[</span><span class="ot">slide 27</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=27)</span>) <span class="pp">|</span> Expensive, slow, and skewed by arena prompt mix and formatting style <span class="pp">|</span></span>
+<span id="cb1-85"><a href="#cb1-85" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-86"><a href="#cb1-86" aria-hidden="true" tabindex="-1"></a>*(Note on [Slide 24](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=24): For `ROUGE-2`, a 5-word prediction has `4` adjacent bigrams and a 6-word reference has `5`, though the slide prints `Precision: 0/5, Recall: 0/6` using word counts as denominators—either way $F_1 = 0.0$. For `ROUGE-L`, because `and` precedes `health` in the prediction while `health` precedes `and` in the reference, the longest common subsequence truly has length `2` (`["exercise", "mood"]` or `["exercise", "and"]`), confirming Slide 24's $P=2/5, R=2/6, F_1=4/11 \approx 0.364$.)*</span>
+<span id="cb1-87"><a href="#cb1-87" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-88"><a href="#cb1-88" aria-hidden="true" tabindex="-1"></a><span class="fu">## Statistical inference: turning scores into conclusions</span></span>
+<span id="cb1-89"><a href="#cb1-89" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-90"><a href="#cb1-90" aria-hidden="true" tabindex="-1"></a>With benchmark validity in place, <span class="co">[</span><span class="ot">slides 29–44</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=29)</span> adapt <span class="co">[</span><span class="ot">Evan Miller (2024)</span><span class="co">](https://arxiv.org/abs/2411.00640)</span> to ask what a score table actually proves. Suppose a leaderboard compares two **hypothetical** models, <span class="in">`"Galleon"`</span> and <span class="in">`"Dreadnought"`</span> (Miller Tables 1–2; <span class="co">[</span><span class="ot">slides 30, 33</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=30)</span>):</span>
+<span id="cb1-91"><a href="#cb1-91" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-92"><a href="#cb1-92" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Benchmark <span class="pp">|</span> $N$ <span class="pp">|</span> <span class="in">`"Galleon"`</span> (SE) <span class="pp">|</span> <span class="in">`"Dreadnought"`</span> (SE) <span class="pp">|</span> Raw Difference <span class="pp">|</span></span>
+<span id="cb1-93"><a href="#cb1-93" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|</span></span>
+<span id="cb1-94"><a href="#cb1-94" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`MATH`</span> <span class="pp">|</span> <span class="in">`5,000`</span> <span class="pp">|</span> <span class="in">`65.5%`</span> (<span class="in">`0.7 pp`</span>) <span class="pp">|</span> <span class="in">`63.0%`</span> (<span class="in">`0.7 pp`</span>) <span class="pp">|</span> <span class="in">`+2.5 pp`</span> <span class="pp">|</span></span>
+<span id="cb1-95"><a href="#cb1-95" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`HumanEval`</span> <span class="pp">|</span> <span class="in">`164`</span> <span class="pp">|</span> <span class="in">`83.6%`</span> (<span class="in">`3.2 pp`</span>) <span class="pp">|</span> <span class="in">`86.7%`</span> (<span class="in">`3.0 pp`</span>) <span class="pp">|</span> <span class="in">`-3.1 pp`</span> <span class="pp">|</span></span>
+<span id="cb1-96"><a href="#cb1-96" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`MGSM`</span> <span class="pp">|</span> <span class="in">`2,500`</span> <span class="pp">|</span> <span class="in">`75.3%`</span> (<span class="in">`0.9 pp`</span>) <span class="pp">|</span> <span class="in">`78.0%`</span> (<span class="in">`0.9 pp`</span>) <span class="pp">|</span> <span class="in">`-2.7 pp`</span> <span class="pp">|</span></span>
+<span id="cb1-97"><a href="#cb1-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-98"><a href="#cb1-98" aria-hidden="true" tabindex="-1"></a>*(Note on a slide typo: [Slide 30](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=30) prints `87.7%` for Dreadnought on `HumanEval` alongside difference `-3.1%`, whereas [Slide 33](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=33) prints `86.7%`, matching `83.6% - 86.7% = -3.1 pp` and [Slide 40](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=40).)*</span>
+<span id="cb1-99"><a href="#cb1-99" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-100"><a href="#cb1-100" aria-hidden="true" tabindex="-1"></a>At first glance, Dreadnought leads on two of three benchmarks. Adding standard errors changes the conclusion completely.</span>
+<span id="cb1-101"><a href="#cb1-101" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-102"><a href="#cb1-102" aria-hidden="true" tabindex="-1"></a><span class="fu">### Independent questions, CLT, and Bernoulli standard errors</span></span>
+<span id="cb1-103"><a href="#cb1-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-104"><a href="#cb1-104" aria-hidden="true" tabindex="-1"></a>Model a benchmark of $N$ (written $n$ in the sums below) independently drawn questions $q_1, \dots, q_N$ from an unseen super-population with true mean $\mu = \mathbb{E}<span class="co">[</span><span class="ot">s</span><span class="co">]</span>$ and observed sample mean $\bar{s} = \frac{1}{n}\sum_{i=1}^n s_i$ (<span class="co">[</span><span class="ot">slides, pp. 31–33</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=31)</span>). Using the unbiased sample variance estimator $\widehat{\operatorname{Var}}(s) = \frac{1}{n-1}\sum_{i=1}^n (s_i - \bar{s})^2$, the central limit theorem gives the standard error and large-sample normal $95\%$ confidence interval:</span>
+<span id="cb1-105"><a href="#cb1-105" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-106"><a href="#cb1-106" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-107"><a href="#cb1-107" aria-hidden="true" tabindex="-1"></a>\text{SE}_{\text{CLT}} = \sqrt{\frac{\widehat{\operatorname{Var}}(s)}{n}} = \sqrt{\frac{\frac{1}{n-1}\sum_{i=1}^n (s_i - \bar{s})^2}{n}}, \qquad \text{CI}_{95\%} = \bar{s} \pm 1.96 \times \text{SE}.</span>
+<span id="cb1-108"><a href="#cb1-108" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-109"><a href="#cb1-109" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-110"><a href="#cb1-110" aria-hidden="true" tabindex="-1"></a>*(Slide 32 writes $\operatorname{Var}(s)$ for the sample variance $\widehat{\operatorname{Var}}(s)$ and uses the plug-in denominator $n$ in $\text{SE}_{\text{Bernoulli}} = \sqrt{\bar{s}(1 - \bar{s})/n}$, whereas substituting binary $s_i \in \{0, 1\}$ into the $(n-1)$ sample-variance formula gives $\sqrt{\bar{s}(1 - \bar{s})/(n-1)}$.)* For `MATH` ($N = 5{,}000$), the Bernoulli plug-in gives $\sqrt{0.655 \times 0.345 / 5000} = 0.67\text{ pp} \approx 0.7\text{ pp}$, matching the table; for `HumanEval` ($N = 164$), binary plug-in SEs are `2.89 pp` (Galleon) and `2.65 pp` (Dreadnought)—note that $p(1-p)$ is an *upper* bound on variance for any i.i.d. score in $<span class="co">[</span><span class="ot">0, 1</span><span class="co">]</span>$ with mean $p$, so Slide 33's <span class="in">`3.2 pp`</span> and <span class="in">`3.0 pp`</span> come from Miller's illustrative table rather than strict single-sample binary scoring.</span>
+<span id="cb1-111"><a href="#cb1-111" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-112"><a href="#cb1-112" aria-hidden="true" tabindex="-1"></a><span class="fu">### Clustered questions inflate naive standard errors</span></span>
+<span id="cb1-113"><a href="#cb1-113" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-114"><a href="#cb1-114" aria-hidden="true" tabindex="-1"></a>Independence fails whenever multiple questions share a passage, template, or source problem—such as empirical Anthropic evaluations on <span class="in">`DROP`</span> reading comprehension (<span class="in">`9,622`</span> questions across <span class="in">`588`</span> clusters), <span class="in">`RACE-H`</span> (<span class="in">`3,498`</span> questions across <span class="in">`1,045`</span> clusters), or <span class="in">`MGSM`</span> (<span class="in">`250`</span> math problems each translated into <span class="in">`10`</span> languages for <span class="in">`2,500`</span> questions; Miller Tables 3–4, <span class="co">[</span><span class="ot">slides, pp. 35–36</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=35)</span>). Because scores $s_{i,c}$ and $s_{j,c}$ for questions $i, j$ within the same cluster $c$ are positively correlated, cross-terms add directly to the variance:</span>
+<span id="cb1-115"><a href="#cb1-115" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-116"><a href="#cb1-116" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-117"><a href="#cb1-117" aria-hidden="true" tabindex="-1"></a>\text{SE}_{\text{clustered}} = \left(\text{SE}_{\text{CLT}}^2 + \frac{1}{n^2}\sum_{c}\sum_{i \in c}\sum_{j \in c,\, j \neq i}(s_{i,c} - \bar{s})(s_{j,c} - \bar{s})\right)^{1/2}.</span>
+<span id="cb1-118"><a href="#cb1-118" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-119"><a href="#cb1-119" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-120"><a href="#cb1-120" aria-hidden="true" tabindex="-1"></a>On <span class="co">[</span><span class="ot">Slide 36</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=36)</span>, accounting for clusters widens <span class="in">`DROP`</span>'s standard error from <span class="in">`0.44`</span> to <span class="in">`1.34`</span> F1 points (<span class="in">`3.05x`</span>), <span class="in">`MGSM`</span>'s from <span class="in">`0.86 pp`</span> to <span class="in">`1.62 pp`</span> (<span class="in">`1.88x`</span>), and <span class="in">`RACE-H`</span>'s from <span class="in">`0.46 pp`</span> to <span class="in">`0.51 pp`</span> (<span class="in">`1.10x`</span> as printed on Slide 36; recomputing directly from the displayed 2-decimal values gives $0.51/0.46 = 1.11\text{x}$). On <span class="in">`MGSM`</span>, Galleon (<span class="in">`75.3%`</span> ± <span class="in">`1.6 pp`</span>) and Dreadnought (<span class="in">`78.0%`</span> ± <span class="in">`1.5 pp`</span>) now overlap well inside two standard errors.</span>
+<span id="cb1-121"><a href="#cb1-121" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-122"><a href="#cb1-122" aria-hidden="true" tabindex="-1"></a><span class="fu">### Unpaired vs. paired model comparisons</span></span>
+<span id="cb1-123"><a href="#cb1-123" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-124"><a href="#cb1-124" aria-hidden="true" tabindex="-1"></a>To test the null hypothesis $H_0: \mu_A - \mu_B = 0$ with estimate $\hat{\mu}_{A-B} = \hat{\mu}_A - \hat{\mu}_B$:</span>
+<span id="cb1-125"><a href="#cb1-125" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-126"><a href="#cb1-126" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Unpaired test ([slide 37](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=37)):** Treats the two evaluations as independent, yielding $\text{SE}_{A-B} = \sqrt{\text{SE}_A^2 + \text{SE}_B^2}$, $z_{A-B} = \hat{\mu}_{A-B}/\text{SE}_{A-B}$, and $\text{CI}_{A-B,95\%} = \hat{\mu}_{A-B} \pm 1.96 \times \text{SE}_{A-B}$.</span>
+<span id="cb1-127"><a href="#cb1-127" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Paired test ([slides, pp. 39–40](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=39)):** When both systems run on the **same** questions $(x_i, y_{A,i}, y_{B,i})$, compute the per-question difference $s_{A-B,i} = s_{A,i} - s_{B,i}$ first and estimate its sample variance:</span>
+<span id="cb1-128"><a href="#cb1-128" aria-hidden="true" tabindex="-1"></a>  $$</span>
+<span id="cb1-129"><a href="#cb1-129" aria-hidden="true" tabindex="-1"></a>  \text{SE}_{A-B,\text{paired}} = \sqrt{\frac{\widehat{\operatorname{Var}}(s_{A-B})}{n}} = \sqrt{\frac{\frac{1}{n-1}\sum_{i=1}^n (s_{A-B,i} - \bar{s}_{A-B})^2}{n}}.</span>
+<span id="cb1-130"><a href="#cb1-130" aria-hidden="true" tabindex="-1"></a>  $$</span>
+<span id="cb1-131"><a href="#cb1-131" aria-hidden="true" tabindex="-1"></a>  Because $\operatorname{Var}(s_A - s_B) = \operatorname{Var}(s_A) + \operatorname{Var}(s_B) - 2\operatorname{Cov}(s_A, s_B)$, positive correlation between models cancels shared question-difficulty noise. Crucially, when questions are clustered—as in `MGSM`—one must first form the paired differences $s_{A-B, i}$ and then apply the **clustered** SE formula across the <span class="in">`250`</span> original source problems rather than applying the i.i.d. paired formula to all <span class="in">`2,500`</span> translations.</span>
+<span id="cb1-132"><a href="#cb1-132" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-133"><a href="#cb1-133" aria-hidden="true" tabindex="-1"></a>*(Constructed worked check, not lecture data: Suppose $n = 4$ independent binary questions yield $s_A = (1, 1, 0, 0)$ with $\bar{s}_A = 0.50$ and $s_B = (1, 0, 0, 0)$ with $\bar{s}_B = 0.25$. Treating them as unpaired gives $\text{SE}_A = \sqrt{(1/3)/4} \approx 0.2887$, $\text{SE}_B = \sqrt{0.25/4} = 0.2500$, and $\text{SE}_{A-B,\text{unpaired}} = \sqrt{1/12 + 1/16} \approx 0.3819$. Pairing question-by-question gives $s_{A-B} = (0, 1, 0, 0)$, sample variance $0.25$, and $\text{SE}_{A-B,\text{paired}} = \sqrt{0.25/4} = 0.2500$—a `34.5%` smaller standard error.)*</span>
+<span id="cb1-134"><a href="#cb1-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-135"><a href="#cb1-135" aria-hidden="true" tabindex="-1"></a>Applying the paired analysis (with clustering on <span class="in">`MGSM`</span>) to the hypothetical Galleon minus Dreadnought comparison on <span class="co">[</span><span class="ot">Slide 40</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=40)</span> (Miller Table 5) flips the naive leaderboard reading:</span>
+<span id="cb1-136"><a href="#cb1-136" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-137"><a href="#cb1-137" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> Benchmark <span class="pp">|</span> Unpaired SE (derived from Slide 33/36) <span class="pp">|</span> Paired SE (<span class="co">[</span><span class="ot">Slide 40</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=40)</span>) <span class="pp">|</span> Correlation $\rho$ <span class="pp">|</span> Paired Difference &amp; 95% CI <span class="pp">|</span> Conclusion <span class="pp">|</span></span>
+<span id="cb1-138"><a href="#cb1-138" aria-hidden="true" tabindex="-1"></a><span class="pp">|---|---|---|---|---|---|</span></span>
+<span id="cb1-139"><a href="#cb1-139" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`MATH`</span> <span class="pp">|</span> <span class="in">`0.99 pp`</span> <span class="pp">|</span> <span class="in">`0.7 pp`</span> <span class="pp">|</span> <span class="in">`0.50`</span> <span class="pp">|</span> <span class="in">`+2.5 pp`</span> (<span class="in">`+1.2`</span> to <span class="in">`+3.8`</span> pp) <span class="pp">|</span> **Significant** (<span class="in">`Galleon`</span> wins) <span class="pp">|</span></span>
+<span id="cb1-140"><a href="#cb1-140" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`HumanEval`</span> <span class="pp">|</span> <span class="in">`4.39 pp`</span> <span class="pp">|</span> <span class="in">`2.1 pp`</span> (see note) <span class="pp">|</span> <span class="in">`0.64`</span> <span class="pp">|</span> <span class="in">`-3.1 pp`</span> (<span class="in">`-7.2`</span> to <span class="in">`+1.0`</span> pp) <span class="pp">|</span> Includes <span class="in">`0`</span> (not significant) <span class="pp">|</span></span>
+<span id="cb1-141"><a href="#cb1-141" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> <span class="in">`MGSM`</span> <span class="pp">|</span> <span class="in">`2.19 pp`</span> (clustered) <span class="pp">|</span> <span class="in">`1.7 pp`</span> <span class="pp">|</span> <span class="in">`0.37`</span> <span class="pp">|</span> <span class="in">`-2.7 pp`</span> (<span class="in">`-6.1`</span> to <span class="in">`+0.7`</span> pp) <span class="pp">|</span> Includes <span class="in">`0`</span> (not significant) <span class="pp">|</span></span>
+<span id="cb1-142"><a href="#cb1-142" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-143"><a href="#cb1-143" aria-hidden="true" tabindex="-1"></a>*(Note on `HumanEval` paired SE consistency: Using Slide 33's marginal SEs `3.2 pp` and `3.0 pp` with Slide 40's $\rho = 0.64$, $\sqrt{3.2^2 + 3.0^2 - 2(0.64)(3.2)(3.0)} = 2.64\text{ pp}$, whereas Slide 40 / Miller Table 5 prints `2.1 pp` alongside CI `(-7.2, +1.0)` pp, which aligns with `1.96 × 2.1 ≈ 4.1` pp. We retain `(-7.2, +1.0)` pp as quoted from the slide; under either `2.1 pp` or `2.64 pp`, the interval crosses zero.)* Out of three hypothetical benchmarks where Dreadnought appeared ahead 2-to-1, **only Galleon's `+2.5 pp` advantage on `MATH` is statistically distinguishable from sampling noise**.</span>
+<span id="cb1-144"><a href="#cb1-144" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-145"><a href="#cb1-145" aria-hidden="true" tabindex="-1"></a><span class="fu">### Variance reduction and sample-size scaling</span></span>
+<span id="cb1-146"><a href="#cb1-146" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-147"><a href="#cb1-147" aria-hidden="true" tabindex="-1"></a>Finally, for $n$ independent questions, $\operatorname{Var}(\hat{\mu}) = \operatorname{Var}(s)/n$, so standard error decays as $1/\sqrt{n}$ (<span class="co">[</span><span class="ot">slides, pp. 42–43</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf#page=42)</span>). Halving an error bar at fixed accuracy $p$ requires **four times** as many independent questions (as shown by Slide 43's analytic Bernoulli curve at $p = 0.86$). By contrast, averaging multiple stochastic decodes on a fixed set of $n$ questions reduces only within-question decoding variance—the between-question sampling variance remains governed by $n$ (and cluster structure).</span>
+<span id="cb1-148"><a href="#cb1-148" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-149"><a href="#cb1-149" aria-hidden="true" tabindex="-1"></a><span class="al">![Analytic Bernoulli standard error scaling (Slide 43) and GSM8k vs. GSM1k held-out score drops (Slide 19). Left: On log10 axes at p = 0.86, quadrupling independent n from 500 to 2,000 cuts SE in half from 0.0155 to 0.0078. Right: Seven named models from Slide 19 (Zhang et al. 2024 v1 Fig. 6) all score below the y = x parity line on held-out GSM1k, dropping by 2.2 to 10.2 percentage points.](anlp13-assets/se-scaling-and-contamination-gap.png)</span>{fig-alt="Two-panel chart titled Halving Standard Error Needs 4x Questions; Held-Out GSM1k Drops. Left log10-log10 panel plots Slide 43 analytic Bernoulli SE at p=0.86 across n=100 (0.0347), 156 (0.0278), 500 (0.0155), 1,000 (0.0110), 2,000 (0.0078), and 5,000 (0.0049), noting that 4x independent questions halves SE. Right scatter panel plots seven named models from Slide 19 (Zhang et al. v1 Fig. 6) on GSM8k versus GSM1k (axis range 38% to 68%): all points fall below the y=x diagonal, including Mistral-7B-Inst-v0.2 (-2.7 pp), Llama-3-8B (-5.7 pp), Xwin-Math-7B (-10.1 pp), Llama-2-70b (-2.2 pp), Phi-2 (-7.4 pp), Xwin-Math-13B (-10.2 pp), and Mixtral-8x7B-Inst (-4.7 pp)."}</span>
+<span id="cb1-150"><a href="#cb1-150" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-151"><a href="#cb1-151" aria-hidden="true" tabindex="-1"></a><span class="fu">## Sources and verified checks</span></span>
+<span id="cb1-152"><a href="#cb1-152" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-153"><a href="#cb1-153" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Primary lecture materials:** <span class="co">[</span><span class="ot">CMU CS11-711 Advanced NLP Fall 2025 schedule</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/)</span> (Lecture 13, *Evaluation Techniques*, Oct 7, 2025, Sean Welleck), <span class="co">[</span><span class="ot">slides PDF (45 pp.)</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-13-evaluation.pdf)</span>, and <span class="co">[</span><span class="ot">syllabus code link `13_evaluation`</span><span class="co">](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/13_evaluation)</span> (no public lecture recording link is listed on the official Fall 2025 schedule).</span>
+<span id="cb1-154"><a href="#cb1-154" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Statistical framework:** Evan Miller (2024), <span class="co">[</span><span class="ot">*Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations*</span><span class="co">](https://arxiv.org/abs/2411.00640)</span> (<span class="in">`arXiv:2411.00640`</span>).</span>
+<span id="cb1-155"><a href="#cb1-155" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Benchmark &amp; empirical sources cited on slides:** <span class="in">`AlphaCode`</span> (<span class="co">[</span><span class="ot">Li et al. 2022</span><span class="co">](https://arxiv.org/abs/2203.07814)</span>), <span class="in">`GSM1k`</span> (<span class="co">[</span><span class="ot">Zhang et al. 2024 v1</span><span class="co">](https://arxiv.org/abs/2405.00332v1)</span>), <span class="in">`Llemma / OpenWebMath`</span> (Azerbayev et al., slide 20), <span class="in">`miniCTX`</span> (<span class="co">[</span><span class="ot">Hu et al.</span><span class="co">](https://arxiv.org/abs/2408.03350)</span>, slide 21), <span class="in">`GSM-Plus`</span> and <span class="in">`HumanEval-Plus`</span> (slide 18), and <span class="in">`Chatbot Arena`</span> (<span class="in">`lmarena.ai`</span>, slide 27).</span>
+<span id="cb1-156"><a href="#cb1-156" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Figure provenance and arithmetic checks:** Original figures and numerical checks live in <span class="in">`ML/NLP/anlp13-assets/create_figures.py`</span> and <span class="in">`ML/NLP/anlp13-assets/manifest.json`</span>. Constructed checks (the 5-sample <span class="in">`pass@K`</span> example and 4-question paired SE example) are explicitly labeled and separated from slide-reported measurements.</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+<script>var lightboxQuarto = GLightbox({"closeEffect":"zoom","descPosition":"bottom","loop":false,"openEffect":"zoom","selector":".lightbox"});
+(function() {
+  let previousOnload = window.onload;
+  window.onload = () => {
+    if (previousOnload) {
+      previousOnload();
+    }
+    lightboxQuarto.on('slide_before_load', (data) => {
+      const { slideIndex, slideNode, slideConfig, player, trigger } = data;
+      const href = trigger.getAttribute('href');
+      if (href !== null) {
+        const imgEl = window.document.querySelector(`a[href="${href}"] img`);
+        if (imgEl !== null) {
+          const srcAttr = imgEl.getAttribute("src");
+          if (srcAttr && srcAttr.startsWith("data:")) {
+            slideConfig.href = srcAttr;
+          }
+        }
+      } 
+    });
+  
+    lightboxQuarto.on('slide_after_load', (data) => {
+      const { slideIndex, slideNode, slideConfig, player, trigger } = data;
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(slideNode);
+      }
+    });
+  
+  };
+  
+})();
+          </script>
+
+
+
+
+</body></html>
