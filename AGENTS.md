@@ -216,6 +216,14 @@ Chao uses **Codex** (not Gemini) to publish X (`@ickma2311`) and standalone Link
 - Verbatim approved X post text (`@ickma2311`, `∇` header)
 - Verbatim approved standalone LinkedIn Feed text (emoji-free; Feed post only, no `/pulse/` Article unless requested)
 
+#### Social Post Readability & Short-Sentence Standard (Updated 2026-12-01)
+
+Apply these writing rules to every X (`@ickma2311`) and standalone LinkedIn Feed draft:
+- **Short sentences:** Target `6–16` words per sentence (hard max `18` words) and express one idea per sentence.
+- **Scannable layout:** Break multi-clause explanations into separate short sentences and short lines or bullets with blank lines between blocks; avoid dense multi-clause run-on paragraphs.
+- **Accuracy and provenance:** Keep concrete numbers, lecture-vs.-constructed provenance, verbatim cover ALT text, and the canonical blog URL intact without sacrificing readability.
+- **Platform format:** Use the `∇` header on X; keep LinkedIn Feed emoji-free (standalone Feed post only, no `/pulse/` Article unless requested).
+
 ### Daily Schedule & Scientific Cinematic Video Pipeline (Updated 2026-11-28)
 
 - **Daily Schedule:** The **Daily Tech Blog** automation runs every day at **7:00 AM (`America/Los_Angeles`)** (`0 7 * * *`, effective starting `2026-11-29`).
