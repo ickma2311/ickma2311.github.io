@@ -215,6 +215,7 @@ Chao uses **Codex** (not Gemini) to publish X (`@ickma2311`) and standalone Link
 - Verbatim ALT text matching the cover image
 - Verbatim approved X post text (`@ickma2311`, `∇` header)
 - Verbatim approved standalone LinkedIn Feed text (emoji-free; Feed post only, no `/pulse/` Article unless requested)
+- **Post-Codex Computer Use cursor cleanup (Updated 2026-12-03):** After every `codex exec` run that uses Computer Use (`cua_repl`), check for lingering `ChatGPT Computer Use` (`SkyComputerUseService`) `layer=102` overlay windows via CoreGraphics (`CGWindowListCopyWindowInfo`); if one remains and no other `codex exec` job is active, run `pkill -TERM -x SkyComputerUseService` (never kill `ChatGPT.app`) and re-verify `OVERLAY_COUNT=0` so the Computer Use cursor does not stay stuck on screen.
 
 #### Social Post Readability & Short-Sentence Standard (Updated 2026-12-01)
 
@@ -227,6 +228,14 @@ Apply these writing rules to every X (`@ickma2311`) and standalone LinkedIn Feed
 ### Daily Schedule & Scientific Cinematic Video Pipeline (Updated 2026-11-28)
 
 - **Daily Schedule:** The **Daily Tech Blog** automation runs every day at **7:00 AM (`America/Los_Angeles`)** (`0 7 * * *`, effective starting `2026-11-29`).
+- **Course Rotation & Completion Status (Updated 2026-12-04):**
+  - **Completed Courses (Skipped Intro Lectures):**
+    - **MIT 6.874 Life Sciences (`ML/Biology/`):** Complete (`Lectures 7–17` and `20–24` published; `Lectures 1–6` proactively skipped; `Lecture 18` exam; `Lecture 19` no class).
+    - **CMU 10-414/714 Deep Learning Systems (`ML/DLSys/`):** Complete (`Lectures 2–23` published; `Lecture 1` Introduction/Logistics skipped; `Lectures 25–26` have no slides).
+  - **Active 3-Course Rotation:** Advance strictly in order:
+    1. **CMU Advanced NLP Fall 2025** (`ML/NLP/`, Notion ID `37451f013795800b9ec0e0a831792854`, syllabus `https://cmu-l3.github.io/anlp-fall2025/`): next unpublished is `Lecture 19` (*Agents*), followed by `Lectures 22, 23, 24, 26, 27`.
+    2. **Stanford EE 364A: Convex Optimization (Prof. Stephen Boyd)** (`Math/EE364A/`, Notion ID `2bc51f0137958004b041c2415c989019`, course `https://web.stanford.edu/class/ee364a/`, book `https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf`): `Lectures 1–5.2`, `Chapters 4.1–4.7`, and `Chapter 5.1` published; next unpublished is `Chapter 5.2` (*The Lagrange Dual Problem*).
+    3. **Oxford Information Theory (Prof. Sam Cohen)** (`Math/InformationTheory/`, Notion parent `34551f0137958043a167c62682e7bf86` / Oxford subpage `34751f01379580d5b29cf1ee223338f6`, playlist `https://www.youtube.com/playlist?list=PL4d5ZtfQonW3iAhXvTYCnoGEeRhxhKHMc`): `Lectures 1–3` published; next unpublished is `Lecture 4` (*Typical Sequences*, scheduled after EE 364A Chapter 5.2).
 - **Post-Cross-Verification Video Pipeline:** Immediately after the Codex (`gpt-6.2-astra`) dual-review reconciliation (`v1 r2`), generate a `< 5`-minute English **Scientific Cinematic** explainer video directly from local scripts under `output/<slug>/scientific-cinematic-video/` (never use `notebooklm-py`, which is retired):
   - **Voice:** Use `gemini-3.8-flash-tts` with a female prebuilt voice (e.g., `Aoede`) and `GEMINI_API_KEY` only from `~/.config/board-voice/gemini.env` (max 2 concurrent requests, zero Colab fallback), parse embedded `RIFF`/`WAVE` `data` chunks from responses (stripping headers and trailing `C2PA` metadata chunks), apply short cosine edge fades, and verify spoken audio with local `mlx_whisper`.
   - **Visuals & Subtitles:** Render `1920x1080` (`30 fps`) synchronized `Manim 0.19.0` (`/Users/chaoma/miniconda3/envs/my-manim-environment/bin/manim`) + LaTeX (`/Library/TeX/texbin`) motion graphics, visually inspect keyframes via `read_file`, mix a subtle ambient underscore, and burn single-line English + Simplified Chinese ASS subtitles (`ffmpeg` `libass` + `Hiragino Sans GB`, bold `34`/`32` px on `1920x1080`) above a `>= 125` px bottom player-control safe zone (`y <= 955`) alongside selectable `mov_text` soft tracks and synced `.en.srt` / `.zh.srt` / `bilingual_transcript.md` files.
