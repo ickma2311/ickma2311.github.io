@@ -1,0 +1,182 @@
+---
+title: "From Text Policies to Multi-Step Agents"
+subtitle: "CMU Advanced NLP · Lecture 17: Agents and RL"
+author: "Chao Ma"
+date: "2026-12-06"
+categories: [NLP, Agents, Tool Calling, Reinforcement Learning, Computer Use]
+description: "How language and vision-language models become multi-step policies inside text, visual, and computer-use environments—and how chain-of-thought, scaffolding, JSON tool contracts, and step-level GRPO handle dynamic transitions."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+execute:
+  enabled: false
+image: anlp17-assets/agent-loop-and-environments.png
+resources:
+  - anlp17-assets/create_figures.py
+  - anlp17-assets/manifest.json
+---
+
+<iframe width="100%" height="500" src="https://www.youtube.com/embed/EVCn5cUHkTs" title="CMU Advanced NLP Fall 2025 (17): Agents and RL" frameborder="0" allowfullscreen></iframe>
+
+In [Lecture 15](cmu-advanced-nlp-lecture-15-rl-fundamentals.qmd) and [Lecture 16](cmu-advanced-nlp-lecture-16-reinforcement-learning-for-llms.qmd), reinforcement learning treated text generation either as a one-step MDP (generating a complete response as one action) or as a token-level MDP where the environment merely appends the emitted token and scores the finished string. Real tasks break that assumption as soon as a model must query a search engine, run tests in a shell, or click buttons on a screen whose next state is unknown until the action executes.
+
+Sean Welleck's Lecture 17 in the course sequence (Class #19 on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), October 28, 2025; [slides PDF, 58 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf); course code in [`17_agents`](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/17_agents); [Fall 2025 lecture recording on YouTube](https://www.youtube.com/watch?v=EVCn5cUHkTs), 81m32s) develops language and vision-language agents along four axes:
+
+1. **What an agent is ([slides, pp. 2–20](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=2); [03:09–23:30](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=189s)):** Defining an agent as a policy $\pi(a_t \mid s_t)$ coupled to an external transition kernel $E(s_{t+1} \mid s_t, a_t)$, traced from a rule-based script (`trivial_agent.py`) to an LLM DOM agent (`llm_agent.py`) and a pixel-grounded VLM agent (`vlm_agent.py`).
+2. **Agent environments and interface generality ([slides, pp. 22–41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=22); [29:35–52:00](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=1775s)):** Comparing domain-specific text APIs (`SWE-agent`, `AutoCodeRover`, `CTF`, `WebGPT`, `WebShop`), visual web benchmarks (`MiniWoB`, `VisualWebArena`), and general computer-use environments (`OSWorld`, `Programming with Pixels`).
+3. **Agent design patterns ([slides, pp. 42–52](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=42); [52:20–64:50](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3140s)):** Structuring multi-turn decisions with chain-of-thought action decomposition $\pi_\theta(z_t, a_t \mid s_t)$, scaffolding loops (`OpenHands`), and standardized JSON tool-calling contracts (`get_weather`, Claude computer-use).
+4. **Agents and multi-step reinforcement learning ([slides, pp. 53–57](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=53); [65:00–81:29](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3900s)):** Why meaningful environment transitions replace the one-step MDP with multi-turn trajectories, how `DART-GUI` adapts GRPO with high-entropy state filtering across `180` environment instances, how `VerlTool` separates actor updates from isolated tool threads, and what open problems remain in reward verification, memory, exploration, credit assignment, and safety.
+
+![An Agent Is a Policy Loop Whose Interface Sets Generality. Left: An agent policy $\pi_\theta(a_t \mid s_t)$ exchanges actions $a_t$ and observations/rewards $(s_{t+1}, r_{t+1})$ with an environment $E(s_{t+1} \mid s_t, a_t)$, contrasting token-level LM concatenation $s_{t+1} = (s_t, y_t)$ (Lecture 16) against multi-step agents where external execution injects new information. Right: Three observation-action tiers from Slides 23–41, 50–52, and `17_agents/`—Domain-Specific Text APIs (`llm_agent.py`, `SWE-agent`, `AutoCodeRover`, `CTF`, `WebGPT`, `WebShop`), Visual UIs (`vlm_agent.py` clicking/moving by coordinates; `MiniWoB` and `VisualWebArena` adding `scroll`/`type`), and Computer-Use (`OSWorld`, `PwPBench`, Claude Computer Use pairing GUI actions with bash/file tools, `DART-GUI`)—showing how expanding interface generality trades away domain priors and makes search and reward design harder.](anlp17-assets/agent-loop-and-environments.png){fig-alt="Two-part architecture diagram titled An Agent Is a Policy Loop Whose Interface Sets Generality. Left panel shows the policy-environment loop between Agent Policy pi_theta(a_t | s_t) and Environment E(s_{t+1} | s_t, a_t), with a comparison box contrasting Token-level LM s_{t+1} = (s_t, y_t) against multi-step external state transitions s_{t+1} ~ E(. | s_t, a_t). Right panel stacks three horizontal tiers from top to bottom with a vertical arrow labeled More general interface: Tier A Text API Domain-Specific (DOM, repo stdout, or search snippet; llm_agent.py, SWE-agent, WebGPT), Tier B Visual UI Text + Screenshots (webpage screenshot and coordinate clicks; vlm_agent.py, MiniWoB, VisualWebArena), and Tier C Computer-Use General OS / IDE (OS or IDE screenshot plus mouse and keyboard; OSWorld, PwPBench, Claude CU, DART-GUI)."}
+
+## What is an agent? From fixed rules to pixel policies
+
+In reinforcement learning notation, an agent is simply a policy $\pi(a_t \mid s_t)$ operating inside an environment with transition kernel $E(s_{t+1} \mid s_t, a_t)$ and reward signal $r_t$ ([slides, pp. 3–6](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=3); [03:09](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=189s)). Unlike a standalone language model that maps an input prompt once to an output completion, an agent interacts in a closed loop: each action $a_t$ changes the environment, and the environment emits a new observation $s_{t+1}$ and reward $r_{t+1}$.
+
+The lecture grounds this definition in the MiniWoB web benchmark (`miniwob.farama.org`, [slides, pp. 7–18](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=7); [03:54](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=234s)) using three concrete Python implementations from [`17_agents`](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/17_agents). All three share the same Gymnasium rollout skeleton (`seed=41`, `range(100)` steps, resetting when `terminated`):
+
+```python
+observation, info = env.reset(seed=41)
+for step in range(100):
+    action = agent(observation, env)  # llm_agent / vlm_agent also pass & update history
+    observation, reward, terminated, truncated, info = env.step(action)
+    if terminated:
+        observation, info = env.reset()
+```
+
+What changes across the three files is the function signature, how the policy reads $s_t$, and how it computes $a_t$:
+
+| Agent implementation | Primary source | Observation $s_t$ | Policy mechanism & return value | Action space $a_t$ | Failure boundary |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Rule-based (`trivial_agent.py`) | [slides, pp. 12–14](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=12), [`trivial_agent.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/17_agents/trivial_agent.py) | `observation['dom_elements']` | Loops for `element['text'] == "ONE"`; returns `action` | `CLICK_ELEMENT <ref>` | Breaks on any task other than clicking `"ONE"` (`click-test-2-v1`) |
+| LLM text agent (`llm_agent.py`) | [slides, pp. 15–17](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=15), [`llm_agent.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/17_agents/llm_agent.py) | `dom_elements`, `utterance`, `history` | Prompts `gemini-2.0-flash`; returns `(action, response.text)` | `NONE`, `MOVE_COORDS`, `CLICK_COORDS`, `CLICK_ELEMENT` | Relies on DOM text; unknown keyword raises `ValueError` (empty response raises `IndexError`) |
+| VLM pixel agent (`vlm_agent.py`) | [slide, p. 18](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=18), [`vlm_agent.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/17_agents/vlm_agent.py) | `screenshot` (PIL RGB), `utterance`, `history` | Prompts `gemini-2.5-flash` with `screen_width` $\times$ `screen_height`; returns `(action, response.text)` | Same 4 actions (`CLICK_COORDS`, `MOVE_COORDS`, `CLICK_ELEMENT`, `NONE`) | Pixel localization errors; unknown keyword falls back to `NONE` (empty response raises `IndexError`) |
+
+Two concrete details in the slides and repository code show why agent state plumbing matters ([12:09–20:30](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=729s)). First, on `miniwob/click-checkboxes`, [slide 17](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=17) illustrates a four-step rollout (`click uR1jN` $\rightarrow$ `click KFyA9` $\rightarrow$ `click nfP` $\rightarrow$ `click Submit`; in the recorded live demo at [15:37–15:57](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=937s), the run requests two checkbox clicks before hitting an API quota limit), so `llm_agent.py` appends each model string to `history` to give the stateless API call memory of prior clicks ([19:54](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=1194s)). Second, [`vlm_agent.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/17_agents/vlm_agent.py#L19-L29) injects `screen_width` and `screen_height` bounds plus an explicit retry hint (`grid of size 10`) into the prompt so the vision-language model can localize visual widgets by $(x, y)$ coordinates without reading DOM references.
+
+Extending that visual observation and general input space from one webpage to an entire operating system yields a **computer-use agent** ([slides, pp. 19–20](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=19); [21:32](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=1292s)): a task-agnostic policy whose observations are general interfaces such as screenshots and whose actions are general-purpose mouse and keyboard events capable, in principle, of performing any computer task a human can do.
+
+## Agent environments and the generality–reliability tradeoff
+
+An agent's capabilities and failure modes are shaped just as strongly by the environment interface $E$ as by the base model $\pi_\theta$ ([slides, pp. 22–41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=22); [29:35–46:44](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=1775s)). The lecture organizes modern agent environments into three tiers:
+
+### Domain-specific text environments
+
+Rather than exposing raw pixels, a text environment engineers an application-specific action API and formats execution outputs back into text ([slides, pp. 24–30](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=24); [29:47](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=1787s)):
+
+- **Code and repository repair (`SWE-agent`, `AutoCodeRover`, `CTF`):** On `SWE-agent` ([slides, pp. 26–27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=26); [33:02](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=1982s)), the task is closing repository issues (such as `psf__requests-2317`), the observation mixes issue text with formatted bash/editor outputs, and the agent-computer interface provides domain actions like `open <path>`, `goto <line_number>`, and `search_file <search_term> [<file>]`. Slide 28 shows the same pattern in `AutoCodeRover` (seven structured AST/code search calls such as `search_class` and `search_method_in_file`) and Capture-The-Flag (`CTF`) environments (static analysis `decompile`/`disassemble`, `gdb` dynamic debugging, network sockets, and `submit '<flag>'`).
+- **Text-based web browsing and shopping (`WebGPT`, `WebShop`):** `WebGPT` ([slide, p. 29](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=29); [36:10](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=2170s)) gives the model `Search <query>`, `Quote <text>`, and `End: Answer` over search results, while `WebShop` ([slide, p. 30](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=30)) simulates an e-commerce site where observations are parsed webpage HTML and instructions.
+
+### Visual agent environments
+
+Visual environments supply webpage screenshots alongside text instructions so agents cannot rely on clean HTML or custom repository APIs ([slides, pp. 32–34](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=32); [39:54](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=2394s)). `World of Bits` / `MiniWoB` (Shi et al. 2017) renders live browser pages with click, scroll, and typing actions and tracks task reward inside the simulator. `VisualWebArena` (Koh et al. 2024) scales visual web evaluation across simulated web shopping, Reddit, and classifieds marketplace sites with actions such as clicking elements, typing, closing tabs, and navigating back ([40:35](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=2435s)).
+
+### General computer-use environments
+
+Computer-use benchmarks drop domain-specific APIs altogether and expose an operating system or full IDE directly through screenshots, mouse events, and keystrokes ([slides, pp. 36–41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=36); [41:35–46:44](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=2495s)):
+
+- **`OSWorld` (Xie et al. 2024):** Runs a real operating system VM where observations are screenshots and/or the accessibility (`a11y`) tree across arbitrary apps (spreadsheets, terminals, image viewers, code editors), actions are mouse and keyboard inputs, and rewards come from running an evaluation script against the final VM state ([slides, pp. 37–39](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=37)).
+- **`Programming with Pixels` (`PwPBench`, Aggarwal & Welleck 2025):** Runs a modified VS Code IDE for tasks such as `design2code`, code editing, DevOps, and pull requests inside a screenshot-to-mouse/keyboard loop (illustrated on Slide 41 with a `20`-step budget `for step in range(20):` on `design2code` and `bench.get_reward(env, row)` via task evaluation scripts, [slides, pp. 40–41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=40)).
+
+During Q&A ([46:00–52:00](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=2760s)), Sean Welleck highlights the central design tradeoff across these tiers: domain-specific interfaces (like terminal + file-edit actions in software engineering) inject human domain insight that makes exploration dramatically easier, whereas general computer-use surfaces transfer across arbitrary software at the cost of sparse rewards, harder exploration (discovering non-obvious UI functionality in VS Code), and mismatch against standard web-text pretraining.
+
+## Agent design patterns: CoT, scaffolding, and tool contracts
+
+Once an environment is fixed, three recurring engineering patterns organize how a pretrained model operates inside it ([slides, pp. 42–52](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=42); [52:20–64:50](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3140s)).
+
+![CoT, Scaffolding, and JSON Contracts Structure One Turn. Scaffolding assembles the system prompt, request JSON tool definition, and inter-turn history buffer $h_t$; the policy decomposes a turn into internal thought $z_t$ and action $a_t$ (with the Slide 44 chain-rule expansion, an illustrative `z_t` example paired with Slide 49's nested `function` schema, and typical training loss over $(z_t, a_t)$ masked away from environment observations); and the runtime parser validates and executes tool calls before returning structured `"role": "tool"` messages as $s_{t+1}$.](anlp17-assets/agent-patterns-and-tool-contract.png){fig-alt="Three-column sequence diagram titled CoT, Scaffolding, and JSON Contracts Structure One Turn. Column 1 Scaffolding Builds Input shows System Prompt + Role (OpenHands CodeAct and 15 browser functions), Tool Definition Request JSON (get_weather with location and unit), and State & History Buffer h_t (including Claude computer-use hybrid tools). Column 2 Policy Samples (Thought, Action) displays the chain-rule factorization expanded from Slide 44 pi_theta(z_t, a_t | s_t) = pi_theta(z_t | s_t) * pi_theta(a_t | s_t, z_t), an Assistant Tool Call nested JSON example (with illustrative z_t and Slide 49 function name and arguments), and the training loss masking rule noting typical loss over (z_t, a_t) or a_t only with observations s_t and o_t masked out. Column 3 Parse, Execute & Append shows the Scaffolding Parser (llm_agent ValueError vs vlm_agent NONE fallback on unknown commands; IndexError on empty output), Tool Runtime (Calculator, Search, DB, Bash, Browser; VerlTool load-run-save), and Tool Result Message JSON feeding back into a bottom Next Turn Loop bar."}
+
+### Chain-of-thought action decomposition
+
+Instead of jumping straight from observation $s_t$ to action $a_t$, the policy emits an intermediate reasoning trace $z_t$ prior to the executable action ([slide, p. 44](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=44); [52:20](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3140s)). Slide 44 gives two ways to formalize this: either $z_t$ is an internal latent variable shaping the policy distribution $\pi_\theta(a_t \mid s_t)$, or the action itself decomposes into a joint pair $(z_t, a_t)$, which expands by the chain rule as:
+
+$$
+\pi_\theta(z_t, a_t \mid s_t) = \pi_\theta(z_t \mid s_t)\,\pi_\theta(a_t \mid s_t, z_t).
+$$
+
+When training the agent, losses are typically applied over $(z_t, a_t)$—though action-only supervision over $a_t$ is also possible—while environment observations $s_t$ are masked out because they belong to the external world rather than the agent's own decisions ([53:55–54:25](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3235s)).
+
+### Scaffolding
+
+**Scaffolding** is all the code outside the neural weights that structures how the model interacts with the environment ([slides, pp. 45–46](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=45); [54:32](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3272s)). It owns four responsibilities:
+
+1. **Action/observation loop:** Driving turn execution, retries, and termination checks.
+2. **Action definitions and formatting ("tools"):** Serializing available functions into the prompt and parsing raw model text into valid environment calls.
+3. **Inter-turn state management:** Formatting new observations, maintaining conversation or action history, and fitting context limits.
+4. **System prompt:** Defining the agent's role, conventions, and tool instructions.
+
+Slide 46 illustrates this with the February 2025 snapshot of `OpenHands` (`CodeActAgent`): a concise system prompt specifying path and git rules, paired with a bash tool description (`exit code -1` handling for long-running processes) and `15` documented browser functions (`goto`, `go_back`, `go_forward`, etc.). Because scaffolding controls what the model sees and what actions parse cleanly, scaffolding design directly determines whether an agent behaves generally or gets trapped by rigid formatting ([57:14](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3434s)).
+
+### Tool calling and hybrid computer-use interfaces
+
+Slide 47 juxtaposes two equivalent ways of reading an agent loop ([57:40](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3460s)): the **RL view** (submit action $a_t$ to an environment, receive observation $s_{t+1}$) and the **augmented-LM view** (a language model calls external functions—calculator, search engine, database—and receives their outputs).
+
+Commercial tool-calling interfaces standardize that augmented-LM contract across three schema and message components ([slides, pp. 48–49](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=48); [59:10–61:35](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3550s)):
+
+1. **Developer supplies a tool definition in the request:** A JSON schema naming the function (`get_weather`), natural-language description, typed `parameters` (`location` string, `unit` enum), and `required` fields, serialized into the prompt.
+2. **Model emits an assistant tool-call message:** A response with `"role": "assistant"`, `"content": null`, and a `tool_calls` entry carrying `id: "call_abc123"`, `"type": "function"`, and a nested `"function"` object containing `"name": "get_weather"` and a JSON-encoded `"arguments"` string (`"{\"location\": \"Paris\"}"`).
+3. **Developer returns a tool result message:** A `"role": "tool"` message matching `tool_call_id: "call_abc123"` with the execution output (`"Weather in Paris: 22°C, partly cloudy"`).
+
+Crucially, practical computer-use systems do not restrict themselves to pure pixel clicks when structured tools help ([slides, pp. 50–52](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=50); [62:00](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3720s)). Anthropic's `computer_use_demo/tools` mixes `10` low-level GUI actions (`key`, `type`, `mouse_move`, `left_click`, `left_click_drag`, `right_click`, `middle_click`, `double_click`, `screenshot`, `cursor_position`) with `5` structured file commands (`view`, `create`, `str_replace`, `insert`, `undo_edit`) and a dedicated `BashTool` (`bash_20241022`). In the Slide 51–52 demo (`90s-website.html`), Claude reads a `404` terminal error from the screenshot and drives VS Code via `Key Cmd+F` and `Type api` to locate the broken `<img>` line.
+
+## Agents and reinforcement learning
+
+Training agents with RL differs sharply from RL for single-turn text generation ([slides, pp. 53–57](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=53); [65:00–81:29](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3900s)). In text generation, `append(token)` is deterministic and trivial; in an agent, the environment performs real computation—returning search snippets for `search [...]` or rendering a new post-click screenshot—so transitions $a_t \rightarrow s_{t+1}$ inject new external information ([slide, p. 54](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-17-agents.pdf#page=54)).
+
+That shifts the formulation from a one-step MDP to a **multi-step MDP** over trajectories (using 1-based step indexing on Slides 54–55):
+
+$$
+\tau = \big(x, (s_1, a_1), (s_2, a_2), \dots, (s_T, a_T)\big), \qquad a_t \sim \pi_\theta(a_t \mid x, s_t),
+$$
+
+bringing two immediate systems and optimization consequences: environment rollouts are expensive (requiring live VMs or search backends), and tasks often have much longer horizons $T$ than short text completions, though long text-generation tasks can also occur ([66:30–67:50](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3990s)).
+
+### Case study 1: Step-level GRPO for GUI agents (DART-GUI)
+
+Slide 55 examines how `DART-GUI` (Li et al., [computer-use-agents.github.io/dart-gui](https://computer-use-agents.github.io/dart-gui)) adapts Group Relative Policy Optimization (GRPO) to multi-turn GUI trajectories ([68:00–72:25](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4080s)):
+
+- **Step-level token importance ratios:** At turn $t$, given task instruction $x$ and state $s_t$ (current screenshot plus observation/action history), the model generates chain-of-thought plus action tokens $a_t = (a_{t,1}, \dots, a_{t,K_t})$. The GRPO ratio at step $t$, token $k$ is:
+  $$
+  \text{ratio}_{t,k} = \frac{\pi_\theta(a_{t,k} \mid x, s_t, a_{t,<k})}{\pi_{\theta_{\text{old}}}(a_{t,k} \mid x, s_t, a_{t,<k})},
+  $$
+  with a single trajectory-level grouped advantage $\hat{A}$ shared across all steps $t \in \{1, \dots, T\}$. Slide 55 notes that rewards can come from checking the environment state (as `DART-GUI` does via `OSWorld` evaluation scripts) or from a VLM judge.
+- **High-entropy state filtering:** GUI trajectories contain many routine clicks or scrolls alongside a few decisive branching steps. Slide 55 summarizes the innovation as applying the GRPO loss only on **high-entropy states** ([70:36–71:06](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4236s)); in the full `DART-GUI` paper, this is computed from mean token-level vocabulary entropy over generated thought and action tokens, retaining the top `80%` of steps within the group.
+- **CPU rollout bottleneck:** Stepping real GUI environments is slow relative to GPU gradient steps; Slide 55 highlights a cluster of `180` parallel environment instances to feed trajectories to the learner ([71:20–72:10](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4280s)).
+
+To make both mechanisms concrete, Figure 3 below constructs two **simplified worked examples**—distinct from `DART-GUI`'s own empirical curves and top-80% token-entropy filter, which are not plotted on Slide 55.
+
+![High-Entropy Filtering and Environment Scaling in Multi-Turn GRPO. Both panels show constructed worked examples illustrating the Slide 55 mechanisms. Panel A (zero baseline): a simplified 4-action entropy proxy across a constructed 8-step GUI episode ($H_t = -\sum_j p_{t,j} \ln p_{t,j}$, max $\ln 4 \approx 1.39$ nats) with a fixed gate $\tau_H = 0.80$ nats; five confident routine actions ($H_t \in [0.25, 0.49]$ nats) are masked out ($62.5\%$), concentrating updates on three uncertain decision steps ($H_t \in [1.22, 1.30]$ nats), illustrating Slide 55's high-entropy filter (whereas `DART-GUI` averages token vocabulary entropy and keeps the top 80% per group). Panel B (zero baseline): a constructed timing model for $180$ trajectories $\times$ $15$ steps $\times$ $1.5\text{ s/step}$ CPU stepping ($22.5\text{ s}$ per trajectory) plus $12.0\text{ s}$ fixed GPU batch inference (hatched); scaling up to Slide 55's $M=180$ parallel environment instances reduces rollout waves from $18$ ($M=10$, $417.0\text{ s}$) to $1$ ($34.5\text{ s}$, $12.09\times$ speedup in the toy model).](anlp17-assets/multistep-grpo-entropy-and-bottleneck.png){fig-alt="Two-panel bar chart titled High-Entropy Filtering and Environment Scaling in Multi-Turn GRPO, labeled as constructed worked examples illustrating Slide 55. Panel A, Step Entropy Gate (Simplified Proxy), plots zero-baseline bars of 4-action Shannon entropy in nats across an 8-step episode against a dashed threshold tau_H = 0.80 nats: five routine steps (0.36, 0.43, 0.29, 0.49, 0.25) are hatched terracotta and masked, while three decision steps (1.30, 1.27, 1.22) are solid blue and active, updating 3/8 steps (62.5% masked). Panel B, 180-Traj Rollout Time (Toy Model), plots zero-baseline stacked bars of wall-clock rollout time across parallel environment instances M = 10, 30, 60, 90, and 180, with solid terracotta CPU stepping below a hatched blue 12.0s GPU policy bar: total time drops from 417.0s (18 waves) at M=10 to 147.0s at M=30, 79.5s at M=60, 57.0s at M=90, and 34.5s (1 wave, 12.09x vs M=10) at Slide 55's M=180 environment instances."}
+
+### Case study 2: Multi-turn RL infrastructure for tool use (VerlTool)
+
+Slide 56 highlights `VerlTool` (Jiang et al., [72:30](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4350s)), which extends the `verl` RL loop from single-turn completions to multi-turn tool trajectories (using 0-based turn notation `(q, a_0, s, o_0, a_1, s, o_1, ...)`, where `s` denotes a tool stop token rather than MDP state $s_t$) by decoupling three components:
+
+- **Verl Workflow:** Runs the LLM Actor for multi-turn rollouts alongside GRPO/PPO actor updates.
+- **Unified Tool Server:** Exposes standardized backends (Bash Terminal, Python Interpreter, Web Browser, Image Processing) behind one API request and tool-matching layer.
+- **Isolated Tool Threads:** Each execution runs `Load History Env` $\rightarrow$ `Tool Execution` $\rightarrow$ `Save History Env` and reports updated observations, trajectory termination (`done?`), and action validity back to the rollout loop.
+
+### Six open research problems
+
+In the final Q&A ([74:00–81:29](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4440s)), Welleck identifies six unresolved challenges for general agents:
+
+1. **Reward verification:** Beyond math answers or unit-tested code, designing reliable rewards for complex open-ended computer tasks remains difficult.
+2. **Memory and continual learning:** Long multi-step trajectories require compressing growing histories—and ideally learning continually across sessions rather than staying frozen at fixed weights.
+3. **Exploration:** Standard pretraining parses web text rather than interactive UIs, leaving open how agents discover hidden capabilities in complex tools like IDEs.
+4. **Inference-time search:** Parallel sampling (`pass@k`) is common, whereas tree search (such as MCTS in general discussions or best-first tree search on `VisualWebArena`, [78:00–79:17](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4680s)) requires environment backtracking or substantial parallel compute.
+5. **Credit assignment:** Applying one terminal trajectory advantage across all steps (even with entropy filtering) is a coarse approximation to attributing credit to individual actions ([79:45](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4785s)).
+6. **Agent safety:** Even benign tool sets can be combined into harmful action sequences, making safety under RL optimization an urgent open problem ([63:30](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=3810s), [80:50](https://www.youtube.com/watch?v=EVCn5cUHkTs&t=4850s)).
+
+## Summary
+
+- **An agent is a policy in an external loop:** Replacing token-append generation with an environment $E(s_{t+1} \mid s_t, a_t)$ turns stateless LM completions into sequential decision making over text APIs, screenshots, or full OS surfaces.
+- **Interface choice governs the exploration–generality tradeoff:** Domain APIs (`SWE-agent`, `WebGPT`) boost reliability via domain priors; computer-use interfaces (`OSWorld`, `PwPBench`) maximize generality while lengthening horizons and complicating reward verification.
+- **CoT, scaffolding, and JSON schemas structure execution:** Decomposing turns into $(z_t, a_t)$, managing history in scaffolding, and hybridizing GUI actions with file/bash tools (`OpenHands`, Claude computer-use) bridge raw models and real environments.
+- **Multi-turn RL shifts the bottleneck to environments and credit assignment:** Step-level GRPO with high-entropy filtering (`DART-GUI`) and decoupled tool servers (`VerlTool`) scale multi-turn training, while CPU environment throughput (`180` instances) and step-level credit assignment remain central constraints.
