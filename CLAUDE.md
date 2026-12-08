@@ -184,6 +184,14 @@ After successfully pushing changes to GitHub:
 
 ## LinkedIn Post Guidelines
 
+### Social Post Readability, Concrete Terms & ALT Limit (Updated 2026-12-08)
+
+Apply these rules to every X (`@ickma2311`) and standalone LinkedIn Feed draft:
+- **Short sentences:** Target `6–16` words per sentence (hard max `18` words) with one idea per sentence and scannable blocks separated by blank lines.
+- **Concrete terms (no "Slide X"):** Never write internal slide numbers (such as "Slide 5" or "on Slide 32") in X copy, LinkedIn Feed copy, or social ALT text; always use concrete, self-contained terms instead.
+- **ALT text length cap:** Keep cover image ALT text strictly `<= 1,000` characters (programmatically verified before publishing), because both X and LinkedIn enforce a `1,000`-character ALT limit.
+- **Platform format:** Use the `∇` header on X; keep standalone LinkedIn Feed posts emoji-free (Feed post only, no `/pulse/` Article unless requested).
+
 ### Emoji Usage
 When drafting LinkedIn posts for blog content, use these emojis:
 - **Deep Learning topics**: ∇ (delta/nabla symbol) - represents gradients and optimization

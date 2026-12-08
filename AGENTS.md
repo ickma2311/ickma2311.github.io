@@ -212,16 +212,18 @@ For all blog draft dual reviews (`Reviewer 2`), use **Codex** with **GPT-6.2-Ast
 
 Chao uses **Codex** (not Gemini) to publish X (`@ickma2311`) and standalone LinkedIn Feed posts. For every blog draft, include a ready-to-paste **Codex Publish Instruction** block in the Notion Social Drafts page and final handoff containing:
 - Exact absolute local path to the lead explanatory cover PNG (legible at full and `~360 px` feed sizes)
-- Verbatim ALT text matching the cover image
+- Verbatim ALT text matching the cover image (strictly `<= 1,000` characters, verified programmatically before handoff)
 - Verbatim approved X post text (`@ickma2311`, `∇` header)
 - Verbatim approved standalone LinkedIn Feed text (emoji-free; Feed post only, no `/pulse/` Article unless requested)
 - **Post-Codex Computer Use cursor cleanup (Updated 2026-12-03):** After every `codex exec` run that uses Computer Use (`cua_repl`), check for lingering `ChatGPT Computer Use` (`SkyComputerUseService`) `layer=102` overlay windows via CoreGraphics (`CGWindowListCopyWindowInfo`); if one remains and no other `codex exec` job is active, run `pkill -TERM -x SkyComputerUseService` (never kill `ChatGPT.app`) and re-verify `OVERLAY_COUNT=0` so the Computer Use cursor does not stay stuck on screen.
 
-#### Social Post Readability & Short-Sentence Standard (Updated 2026-12-01)
+#### Social Post Readability & Short-Sentence Standard (Updated 2026-12-08)
 
 Apply these writing rules to every X (`@ickma2311`) and standalone LinkedIn Feed draft:
 - **Short sentences:** Target `6–16` words per sentence (hard max `18` words) and express one idea per sentence.
 - **Scannable layout:** Break multi-clause explanations into separate short sentences and short lines or bullets with blank lines between blocks; avoid dense multi-clause run-on paragraphs.
+- **Concrete terms (no "Slide X"):** Never write internal slide numbers (such as "Slide 5" or "on Slide 32") in X copy, LinkedIn Feed copy, or social ALT text; replace them with concrete, self-contained terms (such as "two 256-GPU layouts" or "in the 16-node benchmark grid").
+- **ALT text length cap:** Keep cover image ALT text strictly `<= 1,000` characters (programmatically verified with Python `len()`), because both X and LinkedIn enforce a `1,000`-character ALT limit.
 - **Accuracy and provenance:** Keep concrete numbers, lecture-vs.-constructed provenance, verbatim cover ALT text, and the canonical blog URL intact without sacrificing readability.
 - **Platform format:** Use the `∇` header on X; keep LinkedIn Feed emoji-free (standalone Feed post only, no `/pulse/` Article unless requested).
 
