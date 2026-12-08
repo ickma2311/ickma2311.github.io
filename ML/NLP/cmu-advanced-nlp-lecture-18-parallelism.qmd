@@ -1,0 +1,195 @@
+---
+title: "Parallelism Splits Batch, Hidden Width, Layers, or State"
+subtitle: "CMU Advanced NLP · Lecture 18: Scaling, Parallelism, and Distributed Training"
+author: "Chao Ma"
+date: "2026-12-08"
+categories: [NLP, Distributed Training, Parallelism, Systems, Pretraining]
+description: "How single-GPU compute and memory walls force distributed LLM training across four orthogonal axes—Data Parallelism, Tensor Parallelism, Pipeline Parallelism, and ZeRO sharding—and why cluster bandwidth shapes the best 3D configuration."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+execute:
+  enabled: false
+image: anlp18-assets/parallelism-axes-and-memory-contracts.png
+resources:
+  - anlp18-assets/create_figures.py
+  - anlp18-assets/manifest.json
+---
+
+<iframe width="100%" height="500" src="https://www.youtube.com/embed/BilLWDoyJRs" title="CMU Advanced NLP Fall 2025 (18): Parallelism and Distributed Training" frameborder="0" allowfullscreen></iframe>
+
+In [Lecture 6](cmu-advanced-nlp-lecture-6-pretraining.qmd), scaling laws showed that lower pretraining loss comes from two levers: bigger models and more training tokens ([slide, p. 2](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=2); [02:05](https://www.youtube.com/watch?v=BilLWDoyJRs&t=125s)). Public models now train on `10T–20T` tokens with tens or hundreds of billions of parameters ([02:46–03:13](https://www.youtube.com/watch?v=BilLWDoyJRs&t=166s)), far beyond what a single `80 GB` H100 GPU can hold or finish in days.
+
+Sean Welleck's Lecture 18 (Class #22 on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), November 6, 2025; [slides PDF, 60 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf); course code in [`18_parallelism`](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/18_parallelism); [Fall 2025 recording on YouTube](https://www.youtube.com/watch?v=BilLWDoyJRs), `76m04s`), grounded in [*The Ultra-Scale Playbook: Training LLMs on GPU Clusters*](https://huggingface.co/spaces/nanotron/ultrascale-playbook) ([slide, p. 1](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=1); [00:44](https://www.youtube.com/watch?v=BilLWDoyJRs&t=44s)), develops distributed LLM training across four parts:
+
+1. **Single-GPU compute and memory walls ([slides, pp. 7–20](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=7); [07:43–40:35](https://www.youtube.com/watch?v=BilLWDoyJRs&t=463s)):** Accounting for `6 * P * B_tok` useful training FLOPs, Model FLOP Utilization (`MFU`), mixed-precision static memory (`16P–20P` bytes), quadratic activation memory, activation recomputation, and gradient accumulation.
+2. **Data parallelism and communication primitives ([slides, pp. 21–33](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=21); [40:42–55:41](https://www.youtube.com/watch?v=BilLWDoyJRs&t=2442s)):** Splitting the batch dimension across `dp` replicas, inspecting PyTorch `isend`/`irecv` and `all_reduce` (`basic_comm.py`, `dist_sgd.py`), overlapping backward communication in buckets (`Slides 28–29`), and measuring throughput drop out to `DP=256`.
+3. **Tensor parallelism, pipeline parallelism, and ZeRO sharding ([slides, pp. 34–53](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=34); [55:49–73:01](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3349s)):** Splitting MLP and attention matrices along hidden axes (`Megatron-LM`), splitting layers across stages with `1F1B` micro-batch scheduling, and sharding optimizer states, gradients, and parameters (`ZeRO-1/2/3`).
+4. **Choosing and combining 3D configurations ([slides, pp. 54–59](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=54); [73:05–76:00](https://www.youtube.com/watch?v=BilLWDoyJRs&t=4385s)):** Reading *The Ultra-Scale Playbook* `1–64` node (`8–512` H100) MFU grid for `1.34B` to `80.0B` models alongside `torchtitan` and `Megatron-LM`.
+
+![Parallelism Splits Batch, Hidden Width, Layers, or State. Four panels summarize the lecture's four distributed-training axes: (1) Data Parallelism replicates the model on dp GPUs, overlaps bucketed All-Reduce in backward, and holds memory near ~36.7 GB/GPU across DP 8–256 while throughput falls ~61% from DP=8 to DP=256 (-40.6% from 128 to 256); (2) Tensor Parallelism pairs Megatron-LM column-parallel GeLU with row-parallel output via conjugate operators f (ID/AR) and g (AR/ID), using 2 All-Reduces per MLP and 2 per self-attention sublayer (4 per Transformer layer); (3) Pipeline Parallelism distributes layers across GPUs and uses a constructed 4-stage 1F1B micro-batch schematic (Send/Recv activations forward, gradients backward) to bound stored activations and shrink bubbles; (4) ZeRO Stages 1–3 partition canonical 16P mixed-precision DP state across N=4 DP ranks (16P -> 4P+12P/N -> 2P+14P/N -> 16P/N) and All-Gather layer weights on demand.](anlp18-assets/parallelism-axes-and-memory-contracts.png){fig-alt="Four-panel systems diagram titled Parallelism Splits Batch, Hidden Width, Layers, or State. Panel 1 Data Parallelism (DP) shows two GPU replicas running forward and backward passes on micro-batches, sending gradient buckets into an All-Reduce SUM / dp box, and updating parameters with gbs = mbs x grad_acc x dp (Slide 31: 2 x 4 x 128 = 1,024 seqs), constant ~36.7 GB/GPU across DP 8-256, and ~61% tok/s drop from DP 8 to 256. Panel 2 Tensor Parallelism (TP) shows Megatron-LM MLP flow X -> f (ID/AR) -> two column-parallel GeLU(X A_i) blocks -> two row-parallel Y_i B_i blocks -> g (AR/ID) -> Z, noting 2 All-Reduces per MLP + 2 per Attn = 4 per Transformer layer, 70B static state cut to ~50 GB at TP=16 (Slide 40), and cross-node drops TP=8->16 (-42.7%) and TP=16->32 (-65.6%). Panel 3 Pipeline Parallelism (PP) draws a causally ordered 4-stage 1F1B schedule (G0-G3 across 14 equal slots) for microbatches 1-4, noting Send/Recv boundary activations and gradients, ~1.5-2.1x speedups at m=32 for PP=2..8 (Slide 48), and ideal bubble (p-1)/(m+p-1). Panel 4 ZeRO Sharding compares DP (ZeRO-0) through ZeRO-3 at N=4 under canonical 16P mixed precision (16P, 4P+12P/N, 2P+14P/N, 16P/N)."}
+
+Why does configuration choice matter so dramatically? Slide 5 ([06:13–07:32](https://www.youtube.com/watch?v=BilLWDoyJRs&t=373s)) contrasts two runs of the **same** `3.57B` model on `32` nodes (`256` GPUs): a well-matched layout (`DP=128, TP=2, PP=1, ZeRO=1, MBS=1, GradAcc=2`) reaches `1,719,644 tok/s` (`6,717 tok/s/GPU`, `17.4% MFU`, `23.9 GB` memory), whereas a poorly matched layout (`DP=2, TP=32, PP=4, ZeRO=1, MBS=16, GradAcc=8`) collapses to `60,339 tok/s` (`236 tok/s/GPU`, `0.7% MFU`, `10.3 GB` memory)—a `28.5×` throughput gap on identical hardware.
+
+## Single-GPU foundations: compute, memory, and local workarounds
+
+Before distributing work across devices, the lecture frames the three system constraints that every training configuration balances ([slides, pp. 4, 8–20](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=4); [04:56–38:32](https://www.youtube.com/watch?v=BilLWDoyJRs&t=296s)):
+
+- **Memory usage:** Parameters, gradients, optimizer states, and activations must fit in GPU high-bandwidth memory (`80 GB` on an H100).
+- **Compute efficiency:** Hardware arithmetic units should stay busy doing matrix multiplications rather than waiting on memory transfers or idle bubbles.
+- **Communication overhead:** Synchronization across GPUs should be overlapped or minimized so devices do not stall.
+
+### Training FLOPs and Model FLOP Utilization (MFU)
+
+Following Kaplan et al. (2020), forward plus backward compute for a dense transformer scales approximately linearly with parameter count $P$ and global tokens per optimizer step $B_{\text{tok}}$ ([slide, p. 9](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=9); [11:17](https://www.youtube.com/watch?v=BilLWDoyJRs&t=677s)):
+
+$$
+\text{FLOP}_{\text{train}} \approx 6 \times P \times B_{\text{tok}},
+$$
+
+reflecting roughly $2P$ FLOPs per token in the forward pass and $4P$ FLOPs per token in the backward pass (activation gradients plus weight gradients). Dividing useful model FLOPs (excluding activation-recomputation overhead) by step wall-clock seconds $\Delta t$ across $N_{\text{GPU}}$ devices, and dividing by per-GPU dense peak $F_{\text{peak,dense}}$ gives **Model FLOP Utilization (`MFU`)** ([slide, p. 10](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=10); [13:48](https://www.youtube.com/watch?v=BilLWDoyJRs&t=828s)):
+
+$$
+\text{MFU} = \frac{\text{Achieved FLOPS}}{\text{Theoretical Peak FLOPS}} \approx \frac{6 \, P \, B_{\text{tok}}}{\Delta t \cdot N_{\text{GPU}} \cdot F_{\text{peak,dense}}}.
+$$
+
+On NVIDIA's H100 SXM specification table reproduced on Slide 10, the starred Tensor Core figures (`989 TFLOPS` for `TF32` and `1,979 TFLOPS` for `BFLOAT16`) reflect 2:4 structured sparsity; for dense models, H100 SXM dense peaks are half those starred numbers (`~494.7 TFLOPS` for `TF32` and `~989.4 TFLOPS` for `BFLOAT16`, alongside `34 TFLOPS` `FP64` and `67 TFLOPS` `FP32` / `FP64 Tensor Core`). Communication stalls, memory-bandwidth bottlenecks, and pipeline idle bubbles keep achieved dense MFU well below 100%.
+
+### Why a 7B model already breaks an 80 GB H100
+
+A training step stores four tensor classes in memory ([slides, pp. 11–14](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=11); [18:40–26:03](https://www.youtube.com/watch?v=BilLWDoyJRs&t=1120s)). In mixed-precision training, forward and backward matrix multiplications run in `BF16` (`2` bytes/element), while Adam maintains `FP32` (`4` bytes/element) master weights, gradient buffers, and first/second moment states (`m` and `v`). Slide 12 writes the mixed-precision approximation:
+
+$$
+\text{peak\_memory} = \underbrace{2P}_{\text{BF16 model}} + \underbrace{4P}_{\text{FP32 model}} + \underbrace{4P}_{\text{FP32 grads}} + \underbrace{(4+4)P}_{\text{Adam } m, v} + \text{activations} = 18P + \text{activations},
+$$
+
+while Slide 14's table (from *The Ultra-Scale Playbook*, using decimal `1 GB = 10^9 B`) reports `16P` bytes (`FP32`, or `BF16` without `FP32` gradient accumulation: `2P` working + `4P` master + `2P` grads + `8P` Adam: `16 GB` at `1B`, `112 GB` at `7B`, `1,120 GB` at `70B`, `6,480 GB` at `405B`) and `20P` bytes when `BF16` weights and gradients (`2P + 2P`) coexist with `FP32` master weights (`4P`), `FP32` gradient accumulation (`4P`), and Adam states (`8P`: `20 GB` at `1B`, `140 GB` at `7B`, `1,400 GB` at `70B`, `8,100 GB` at `405B`). Even before counting a single activation, a `7B` model (`112–140 GB`) exceeds one `80 GB` H100.
+
+Slide 13's Llama `1B` memory trace confirms the dynamic cycle across the first four training steps ([23:30–24:40](https://www.youtube.com/watch?v=BilLWDoyJRs&t=1410s)): parameters sit flat near `4 GB`, activations appear as the **thickness** of the purple band (rising steeply during `FWD`—driving total allocated memory up to the `~50 GB` plateau on step 1 before the Playbook-noted PyTorch allocator stabilizes—and appearing as narrow `FWD` spikes on steps 2–4), `BWD` frees activations as gradients accumulate, and `OPT` initializes the persistent pink Adam optimizer band after step 1.
+
+![Optimizer States Dominate Weights; Long Sequences Explode Activations. Left (Lecture Slides 12 & 14, zero baseline): Comparing FP32 (16 B/param: 4+4+8; BF16 without FP32 grad acc also totals 16 B/param as 2+4+2+8), Slide 12 mixed precision (18 B/param: 2+4+4+8), and BF16 with FP32 grad acc (20 B/param: 2+4+2+4+8). Right (Constructed 70B evaluation of Slide 16's m_act formula: L=80, h=8192, n_heads=64, bs=1, log2 x log10 scales): Total activation memory rises from 49.66 GB at seq=1024 (54.1% attn) to 520.76 GB at seq=4096 (82.5% attn) and 7,237 GB at seq=16384 (95.0% attn), crossing the 80 GB H100 HBM line before seq=2048.](anlp18-assets/memory-wall-and-activation-scaling.png){fig-alt="Two-panel chart titled Optimizer States Dominate Weights; Long Sequences Explode Activations. Panel A is a zero-baseline stacked bar chart comparing three static-memory regimes from Slides 12 and 14: FP32 Example at 16 B/param (4B weights, 4B grads, 8B Adam; 1B=16 GB, 7B=112 GB), Slide 12 Mixed at 18 B/param (2B active, 4B master, 4B grads, 8B Adam; 1B=18 GB, 7B=126 GB), and BF16 + FP32 Acc at 20 B/param (2B active, 4B master, 6B grads+acc, 8B Adam; 1B=20 GB, 7B=140 GB, 70B=1.4 TB). Panel B uses a log2 sequence-length axis and log10 memory axis to plot a constructed 70B evaluation (L=80, h=8192, n_heads=64, bs=1) of Slide 16's activation formula across seq=1024 to 16384: total m_act rises from 49.66 GB (54.1% attn) at 1024 to 153.01 GB (70.2% attn) at 2048, 520.76 GB (82.5% attn) at 4096, 1,901 GB (90.4% attn) at 8192, and 7,237 GB (95.0% attn) at 16384, crossing the dashed 80 GB H100 HBM limit between 1024 and 2048."}
+
+### Quadratic activation explosion, recomputation, and gradient accumulation
+
+Pretraining batches typically hold `4–60 million` tokens (`bs_t = bs * seq`, [slide, p. 15](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=15)). Slide 16 writes the transformer activation memory formula (in bytes, for `BF16` activations when the attention matrix is materialized—without fused FlashAttention-style tiling—across $L$ layers, batch size `bs`, sequence length `seq`, hidden width `h`, and `n_heads` attention heads):
+
+$$
+m_{\text{act}} = L \cdot \text{seq} \cdot \text{bs} \cdot h \cdot \left(34 + \frac{5 \cdot n_{\text{heads}} \cdot \text{seq}}{h}\right)
+= \underbrace{34\,L \cdot \text{seq} \cdot \text{bs} \cdot h}_{\text{linear in }\text{seq}} + \underbrace{5\,L \cdot \text{seq}^2 \cdot \text{bs} \cdot n_{\text{heads}}}_{\text{quadratic in }\text{seq}}.
+$$
+
+Slide 16 plots *The Ultra-Scale Playbook*'s evaluations of this formula across `Llama-3.1-8B/70B/405B`, showing the orange activation bars dominating at `seq=16384`. *Separately constructed worked evaluation (not a measured slide value):* Evaluating Slide 16's equation for a `70B`-class geometry ($L=80$, $h=8192$, $n_{\text{heads}}=64$, $\text{bs}=1$) makes that crossover explicit:
+
+| Sequence length `seq` | Linear token term (GB, $10^9$ B) | Quadratic attention term (GB, $10^9$ B) | Total $m_{\text{act}}$ (GB, $10^9$ B) | Attention share | Source basis |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `1,024` | `22.82` | `26.84` | `49.66` | `54.1%` | Constructed evaluation of Slide 16 formula |
+| `2,048` | `45.63` | `107.37` | `153.01` | `70.2%` | Constructed evaluation of Slide 16 formula |
+| `4,096` | `91.27` | `429.50` | `520.76` | `82.5%` | Constructed evaluation of Slide 16 formula |
+| `8,192` | `182.54` | `1,717.99` | `1,900.52` | `90.4%` | Constructed evaluation of Slide 16 formula |
+| `16,384` | `365.07` | `6,871.95` | `7,237.02` | `95.0%` | Constructed evaluation of Slide 16 formula |
+
+Two single-GPU techniques mitigate activation memory without changing the model ([slides, pp. 17–20](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=17)):
+
+1. **Activation recomputation (checkpointing):** Save activations only at layer or block boundaries during `FWD`, discard intermediate tensors, and recompute them on demand during `BWD` ([30:09–32:43](https://www.youtube.com/watch?v=BilLWDoyJRs&t=1809s)). On Slide 18's `1B` model chart, `selective` recomputation drops `seq=8192` peak memory from `~184 GB` down to `~24 GB` (well under `50 GB`) at the cost of extra backward FLOPs.
+2. **Gradient accumulation:** Split the global batch `gbs` into `grad_acc` sequential micro-batches of size `mbs` (`gbs = mbs * grad_acc`, [slide, p. 19](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=19)), sum micro-batch gradients into one buffer, and normalize before `optimizer.step()` ([39:33–39:59](https://www.youtube.com/watch?v=BilLWDoyJRs&t=2373s)). Peak activation memory stays fixed at `mbs`, while time per optimizer step grows roughly with accumulation count at fixed micro-batch size because micro-batches run sequentially ([35:05–37:21](https://www.youtube.com/watch?v=BilLWDoyJRs&t=2105s)).
+
+## Data parallelism and collective communication primitives
+
+To turn sequential micro-batches into parallel work, **Data Parallelism (`DP`)** replicates the full model across `dp` GPUs, dispatches one micro-batch to each GPU simultaneously, and averages gradients before updating weights ([slides, pp. 23–25](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=23); [40:47–43:20](https://www.youtube.com/watch?v=BilLWDoyJRs&t=2447s)).
+
+### Communication operations in `18_parallelism`
+
+Slides 26–27 and the course repository [`18_parallelism`](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/18_parallelism) ground distributed collectives in PyTorch `torch.distributed` demos (run on CPU processes with the `gloo` backend by default, or swappable to `nccl` on CUDA GPUs, [44:25–49:39](https://www.youtube.com/watch?v=BilLWDoyJRs&t=2665s)):
+
+- **Point-to-point (`isend` / `irecv`):** In [`basic_comm.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/18_parallelism/basic_comm.py#L19-L36), rank `0` initiates `dist.isend(tensor=tensor, dst=1)` and waits, while rank `1` calls `dist.irecv(tensor=tensor, src=0)`—the primitive behind Pipeline Parallel stage handoffs.
+- **Collectives (`Scatter`, `Gather`, `Reduce`, `Broadcast`, `All-Gather`, `All-Reduce`):** Slide 27 diagrams all six operations over `4` ranks. In [`basic_comm.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/18_parallelism/basic_comm.py#L40-L44), `run_all_reduce` initializes `torch.ones(1)` per rank and calls `dist.all_reduce(tensor, op=dist.ReduceOp.SUM, group=group)`, yielding `2.0` on `world_size=2` and `4.0` on `world_size=4` ([48:21–49:21](https://www.youtube.com/watch?v=BilLWDoyJRs&t=2901s)).
+- **Synchronous Distributed SGD (`dist_sgd.py`):** In [`dist_sgd.py`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/18_parallelism/dist_sgd.py#L50-L64), `partition_dataset` splits MNIST across ranks (`bsz = 128 // size`), and the active training loop ([lines 119–137](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/18_parallelism/dist_sgd.py#L119-L137)) runs `loss.backward()` locally and calls `average_gradients(model)` ([lines 110–116](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/18_parallelism/dist_sgd.py#L110-L116)) before `optimizer.step()`. *Code-audit note:* the archived upstream tutorial helper checks `if type(param) is torch.Tensor:` (line 114), which evaluates to `False` for `nn.Parameter` attributes on `nn.Linear` and `nn.Conv2d`, skipping the `all_reduce` at runtime; a working helper instead guards on `if param.grad is not None:`, calls `dist.all_reduce(param.grad, op=dist.ReduceOp.SUM)` on the default group, and divides `param.grad` by `size`.
+
+### Overlap, bucketing, and the batch-size accounting equation
+
+Naive `DP` waits for the entire backward pass (`Layer 2 -> Layer 0`) to finish before calling one blocking `all_reduce` ([slide, p. 25](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=25)). Overlapping communication with backward computation ([slide, p. 28](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=28); [50:04–51:00](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3004s)) groups parameters into contiguous buckets (`BucketManager._initialize_buckets` in Slide 29's screenshot, lines `84–109`) and launches asynchronous `all_reduce` on each finished bucket while earlier layers continue backpropagating.
+
+Combining local gradient accumulation with `DP` gives the global batch equation ([slide, p. 30](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=30)):
+
+$$
+\text{global\_batch\_size} = \text{mbs} \cdot \text{grad\_acc} \cdot \text{dp}.
+$$
+
+*Slide 31 example + worked quiz answer ([51:52–53:22](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3112s)):* Slide 31 targets a `4 million` token batch at `sequence length = 4,000` (exact `4,000,000 / 4,000 = 1,000` sequences, which the slide rounds to `1,024` sequences—corresponding to `4,096,000` tokens at `seq=4,000`) with `mbs = 2` sequences per GPU. At `dp = 128` GPUs, one parallel step processes `2 × 128 = 256` sequences, requiring `grad_acc = 4` (`256 × 4 = 1,024`). For Slide 31's quiz ("what if we had 512 GPUs?"): `2 × 512 = 1,024` sequences already meets the rounded target in a single step, so the worked quiz answer is `grad_acc = 1`—replacing sequential accumulation steps with parallel synchronization.
+
+Even with bucketing, `DP` hits two walls ([slides, pp. 32–33](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=32); [53:39–55:41](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3219s)):
+1. **Coordination overhead at large `DP`:** Slide 32 measures per-GPU throughput dropping step-by-step from `DP=8` (`~40k tok/s/GPU`) across `16` (`-6.3%`), `32` (`-6.0%`), `64` (`-12.0%`), `128` (`-15.0%`), to `256` (`-40.6%` relative to `128`, down to `~15.5k tok/s/GPU`—a `~61%` total decline from `DP=8` to `256`), while per-GPU memory stays flat at `~36.7 GB/GPU`.
+2. **Single-GPU model capacity:** Because every replica stores the entire model, `DP` cannot start if `mbs = 1` still overflows `80 GB` (such as `70B` at `1,120–1,400 GB`).
+
+## Model parallelism and ZeRO sharding
+
+When a model outgrows one GPU, we split either the **hidden width inside each layer** (`TP`), the **layers across stages** (`PP`), or the **redundant optimizer/gradient/parameter copies across `DP` ranks** (`ZeRO`).
+
+### Tensor Parallelism (TP): column, row, and conjugate MLP/attention pairs
+
+**Tensor Parallelism** partitions individual matrix multiplications across GPUs ([slides, pp. 35–39](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=35); [55:49–59:23](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3349s)). Slides 36–37 verify both primitives on an exact `(4, 2) @ (2, 2)` multiplication $Y = X W$:
+
+- **Column-wise parallel (`[W_0, W_1]`, Slide 36):** Broadcast $X \in \mathbb{R}^{4 \times 2}$ to both GPUs, split $W \in \mathbb{R}^{2 \times 2}$ into column shards $W_0, W_1 \in \mathbb{R}^{2 \times 1}$, compute $Y_0 = X W_0 \in \mathbb{R}^{4 \times 1}$ and $Y_1 = X W_1 \in \mathbb{R}^{4 \times 1}$, and `all_gather` to assemble $Y = [Y_0, Y_1]$.
+- **Row-wise parallel (`[W_0; W_1]`, Slide 37):** Scatter $X$ along columns into $X_0, X_1 \in \mathbb{R}^{4 \times 1}$ and $W$ along rows into $W_0, W_1 \in \mathbb{R}^{1 \times 2}$, compute partial outer products $Y_0 = X_0 W_0, Y_1 = X_1 W_1 \in \mathbb{R}^{4 \times 2}$, and sum via `all_reduce` ($Y = Y_0 + Y_1$).
+
+Megatron-LM eliminates intermediate communication by chaining **column parallel $\rightarrow$ nonlinearity $\rightarrow$ row parallel** inside a Transformer MLP ([slide, p. 38](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=38); [57:45–58:35](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3465s)):
+
+$$
+Y = \mathrm{GeLU}(X [A_1, A_2]) = [\mathrm{GeLU}(X A_1),\, \mathrm{GeLU}(X A_2)] = [Y_1, Y_2], \qquad
+Z = \mathrm{Dropout}\!\left(Y_1 B_1 + Y_2 B_2\right).
+$$
+
+Because $\mathrm{GeLU}$ acts elementwise, $Y$ is already column-sharded in the exact layout required by the row-parallel second linear layer $B = [B_1; B_2]$. Operator $f$ acts as identity in forward and `all_reduce` in backward; conjugate operator $g$ acts as `all_reduce` in forward and identity in backward—requiring `1` forward and `1` backward `AllReduce` per MLP (`2` total). Self-attention uses the exact same pairing ([slide, p. 39](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=39)): split $Q, K, V$ projections column-wise by head subsets and pair with row-parallel output projection $B$, adding another `2` `AllReduce`s (`4` per complete Transformer layer).
+
+Slides 40–43 show why training systems prefer intra-node `TP` on this cluster:
+- **Memory relief (`70B` model, Slide 40) and batch sweep (Slide 41):** Moving from `TP=1` (`>140 GB`) to `TP=8` drops `70B` static state to `~98 GB` (`>80 GB` H100), and `TP=16` drops static state to `~50 GB`—keeping **total memory** (`static + activations`) near `~56 GB` at `seq=1024` and `~78 GB` at `seq=4096` (below `80 GB`). Separately, Slide 41 plots maximum batch size rising across `TP=2 -> 32` (`3 -> 8 -> 12 -> 16 -> 20`).
+- **The cross-node cliff (Slides 42–43):** On a `3B` model, per-GPU throughput drops modestly within an `8`-GPU node (`TP=2->4`: `-10.8%`, `TP=4->8`: `-12.2%`), then crashes across nodes (`TP=8->16`: `-42.7%`, `TP=16->32`: `-65.6%`). Slide 43's `256 MB` collective benchmark explains why: measured `AllReduce` **medians** drop from `436.0 GB/s` on `1` node (NVLink) to `361.7 GB/s` on `2` nodes, `160.1 GB/s` on `4` nodes (`-63.3%`), and `31.9 GB/s` on `64` nodes (`-92.7%`).
+
+### Pipeline Parallelism (PP): layer stages and `1F1B` scheduling
+
+**Pipeline Parallelism** slices a deep model sequentially by layers—for example layers `1–4` on GPU `1`, `5–8` on GPU `2`, `9–12` on GPU `3`, and `13–16` on GPU `4` ([slides, pp. 45–46](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=45); [61:04–63:05](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3664s)). Only boundary activations pass forward and activation gradients return backward between stages via point-to-point `Send`/`Recv`, making `PP` far friendlier across slow inter-node links than `TP`.
+
+The cost is the **pipeline bubble** (idle GPU time while waiting for upstream stages). At fixed stage and micro-batch counts, ordinary **one-forward one-backward (`1F1B`, [slides, pp. 47–48](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=47); [63:20–66:18](https://www.youtube.com/watch?v=BilLWDoyJRs&t=3800s))** starts `BWD` for micro-batch `1` as soon as the final stage finishes `FWD` for micro-batch `1`, then alternates `1F1B` in steady state so activations are freed earlier than in an all-forward/all-backward schedule. Under balanced stage durations and negligible communication, the ideal bubble fraction scales as $\frac{p-1}{m + p - 1}$, shrinking as micro-batches $m$ grow relative to stages $p$. Slide 48's `1F1B` scaling bars confirm this directly: with `m = PP - 1`, `PP=2..8` sits near `~7,400–8,000 tok/s/GPU`, whereas raising micro-batches to `m = 32` boosts throughput to `~15,300` (`PP=2`, `~2.1×`), `~13,900` (`PP=4`, `-9.5%` vs `PP=2`, `~1.7×` over `m=3`), and `~11,600 tok/s/GPU` (`PP=8`, `-16.1%` vs `PP=4`, `~1.5×` over `m=7`).
+
+### ZeRO: memory sharding without compute sharding
+
+**Zero Redundancy Optimizer (`ZeRO`, [slides, pp. 50–52](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=50); [67:26–70:50](https://www.youtube.com/watch?v=BilLWDoyJRs&t=4046s))** keeps standard `DP` computation on each GPU's micro-batch while partitioning replicated static state across $N$ `DP` ranks. Under the canonical `16`-byte mixed-precision Adam regime (`2P` working `BF16` weights + `2P` `BF16` gradients + `12P` optimizer states comprising `4P` `FP32` master weights and `8P` Adam moments), the derived persistent state per `DP` rank is:
+
+- **ZeRO-1 (shard optimizer states):** $4P + \frac{12P}{N}$ bytes/GPU (`16P` at $N=1$). Low communication overhead relative to baseline `DP`.
+- **ZeRO-2 (add gradients):** $2P + \frac{14P}{N}$ bytes/GPU (`16P` at $N=1$), using reduce-scatter for gradients and all-gather for updated weights.
+- **ZeRO-3 / `FSDP` (add parameters):** $\frac{16P}{N}$ bytes/GPU (`16P` at $N=1$). On Slide 52's example (`1B` model across `4` GPUs, `250M` parameters stored per GPU), each GPU runs `all-gather` to fetch layer $\ell$'s parameters just in time for computation, then immediately frees the gathered weights before layer $\ell+1$.
+
+As Slide 52 emphasizes, `ZeRO` shards **memory, not computation**: every GPU still executes the forward and backward math on its micro-batch, trading higher `all-gather` traffic in `ZeRO-3` for linear static-memory savings ([70:41](https://www.youtube.com/watch?v=BilLWDoyJRs&t=4241s)).
+
+## Choosing 3D+ZeRO strategies across cluster scales
+
+| Strategy | Parallelized axis | Primary strength | Primary bottleneck | Typical placement (Slide 53) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Data Parallelism (`DP`)** | Batch dimension | Zero model-code changes; flat `~36.7 GB/GPU` across `dp` | Replicates full model; `AllReduce` drops `tok/s/GPU` (`~61%` across `8->256`) | Outer loop once model fits |
+| **Tensor Parallelism (`TP`)** | Hidden width inside layers | Cuts parameter + activation memory per GPU | `4` `AllReduce`s/Transformer layer; crashes across nodes (`-42.7%` at `TP=16`) | Prefer intra-node NVLink (`TP <= 8`) |
+| **Pipeline Parallelism (`PP`)** | Layer depth (stages) | Only boundary activations & grads via `Send`/`Recv` | Ideal bubble $(p-1)/(m+p-1)$ unless $m \gg p$ | Across nodes for deep models |
+| **ZeRO (`1 / 2 / 3`)** | Redundant DP state | Linear static-memory reduction without layer rewrites | Extra `All-Gather` traffic (`ZeRO-3` slows steps) | Paired with `DP` across `DP` group |
+
+![Cross-Node Bandwidth Drops 92.7%, Shifting Optimal Parallelism by Scale. Left (Slide 43): Measured 256 MB AllReduce medians fall from 436.0 GB/s on 1 8xH100 node to 160.1 GB/s on 4 nodes (-63.3%) and 31.9 GB/s on 64 nodes (-92.7%; Playbook shading shows 5th–95th percentiles, omitted here). Right (Slide 56): Best MFU (%) and DP/TP/PP configurations across 1–64 8xH100 nodes (GBS=1M tokens, seq=4096) show 1.34B–8.86B peaking at 1 node (44.32%–46.68% MFU), while 80.0B has no configuration reported at 1–2 nodes (the lecturer notes a 1-node fit failure at 74:36–74:45; no 2-node memory figure is given) and peaks at 16 nodes (34.29% MFU via DP=1, TP=4, PP=32).](anlp18-assets/cluster-scaling-and-best-mfu.png){fig-alt="Two-panel empirical scaling figure titled Cross-Node Bandwidth Drops 92.7%, Shifting Optimal Parallelism by Scale. Panel A plots measured 256 MB AllReduce medians from Slide 43 across 1, 2, 4, 8, 16, 32, and 64 8xH100 nodes: 436.0, 361.7, 160.1, 99.6, 84.7, 64.9, and 31.9 GB/s, highlighting the intra-node NVLink zone at 1 node and a -63.3% drop by 4 nodes (-92.7% by 64 nodes). Panel B displays Slide 56's heatmap of best MFU (%) and DP/TP/PP configurations across 1-64 nodes and 1.34B, 3.57B, 8.86B, 80.0B models at GBS=1M tokens and seq=4096: 1.34B drops from 44.32% (1 node) to 5.25% (64 nodes); 3.57B drops from 46.68% (1 node) to 10.49% (64 nodes); 8.86B drops from 45.22% (1 node) to 18.69% (64 nodes); and 80.0B shows No config reported at 1-2 nodes, 14.76% at 4 nodes (DP1 TP8 PP4), peaks at 34.29% at 16 nodes (DP1 TP4 PP32), and reports 17.79% at 64 nodes (DP32 TP16 PP1)."}
+
+Slide 56's grid from *The Ultra-Scale Playbook* (`GBS = 1M` tokens, `seq = 4096`, `1–64` `8×H100` nodes = `8–512` GPUs, with every populated cell satisfying `DP × TP × PP = 8 × nodes` and `DP × GAS × MBS = 256`; [73:36–74:51](https://www.youtube.com/watch?v=BilLWDoyJRs&t=4416s)) makes three empirical patterns concrete:
+
+1. **Do not over-shard a model that already fits:** `1.34B` (`44.32%` MFU), `3.57B` (`46.68%` MFU), and `8.86B` (`45.22%` MFU) all achieve their highest MFU on `1` node (`8` GPUs) and degrade monotonically out to `64` nodes (`5.25%`, `10.49%`, `18.69%`) as fixed `1M`-token global batches starve per-GPU compute relative to `64`-node synchronization.
+2. **Use `PP` + intra-node `TP` to scale `80.0B`:** Slide 56 leaves `80.0B` blank at `1–2` nodes (at `74:36–74:45`, the lecturer specifically notes that `80.0B` does not fit on `1` node; no `2`-node peak-memory reading is reported), reaches `14.76% MFU` at `4` nodes (`65.97 GB/GPU`, `DP=1, TP=8, PP=4, GAS=256`), and peaks at `34.29%` MFU on `16` nodes (`128` GPUs) using **`DP=1, TP=4, PP=32, GAS=256, MBS=1, ZeRO-0`**, keeping `TP=4` inside NVLink while stretching `PP=32` across nodes.
+3. **Cross-node `TP` coincides with sharp MFU drop at 64 nodes:** The best reported `64`-node configuration for `80.0B` used `TP=16` alongside `DP=32, PP=1, GAS=4, MBS=2, ZeRO-1` and reached `17.79%` MFU (several parameters change across that sweep, though cross-node `TP=16` incurs inter-node `AllReduce`).
+
+Production frameworks package these composable axes directly ([slides, pp. 58–59](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-18-scaling-parallelism.pdf#page=58); [75:03–75:55](https://www.youtube.com/watch?v=BilLWDoyJRs&t=4503s)): PyTorch `torchtitan` composes `FSDP2` (`ZeRO-3`-style per-parameter sharding), `Tensor Parallel` (including `async TP`), `Pipeline Parallel`, `Context Parallel` (covered two lectures later in Lecture 20 on long sequences), selective/full activation checkpointing, and `Float8`; NVIDIA's `Megatron-LM` & `Megatron Core` organize `tensor_parallel/`, `pipeline_parallel/`, `distributed/` (`FSDP`/`DDP`), and `export/` (`TensorRT-LLM`) around the exact same orthogonal contracts.
+
+## Key takeaways
+
+1. **Optimizer states, not weights, dominate static memory:** Mixed-precision Adam uses `16–20` bytes per parameter (`2P–4P` weights, `2P–6P` grads/accumulation, `8P–12P` optimizer/master state), pushing even a `7B` model (`112–140 GB`) past a single `80 GB` H100.
+2. **Long contexts fail on quadratic attention activations first:** When attention matrices are materialized, activation memory scales linearly with `bs` and quadratically with `seq` ($5 L \cdot \text{seq}^2 \cdot \text{bs} \cdot n_{\text{heads}}$), making checkpointing, FlashAttention-style tiling, and context parallelism key tools for long-context training.
+3. **Match each parallelism axis to the interconnect hierarchy:** Keep `TP` within an NVLink node (`436.0 GB/s` median `AllReduce`), place `PP` (`1F1B` with $m \gg p$) across nodes (`Send`/`Recv`), and let `DP` + `ZeRO` absorb remaining GPUs up to the target global batch size.

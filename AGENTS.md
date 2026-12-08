@@ -228,12 +228,12 @@ Apply these writing rules to every X (`@ickma2311`) and standalone LinkedIn Feed
 ### Daily Schedule & Scientific Cinematic Video Pipeline (Updated 2026-11-28)
 
 - **Daily Schedule:** The **Daily Tech Blog** automation runs every day at **7:00 AM (`America/Los_Angeles`)** (`0 7 * * *`, effective starting `2026-11-29`).
-- **Course Rotation & Completion Status (Updated 2026-12-06):**
+- **Course Rotation & Completion Status (Updated 2026-12-08):**
   - **Completed Courses (Skipped Intro Lectures):**
     - **MIT 6.874 Life Sciences (`ML/Biology/`):** Complete (`Lectures 7–17` and `20–24` published; `Lectures 1–6` proactively skipped; `Lecture 18` exam; `Lecture 19` no class).
     - **CMU 10-414/714 Deep Learning Systems (`ML/DLSys/`):** Complete (`Lectures 2–23` published; `Lecture 1` Introduction/Logistics skipped; `Lectures 25–26` have no slides).
   - **Active 3-Course Rotation:** Advance strictly in order:
-    1. **CMU Advanced NLP Fall 2025** (`ML/NLP/`, Notion ID `37451f013795800b9ec0e0a831792854`, syllabus `https://cmu-l3.github.io/anlp-fall2025/`): `Class #19` / `Lecture 17` (*Agents*) published; next unpublished is `Class #22`, followed by `Classes 23, 24, 26, 27`.
+    1. **CMU Advanced NLP Fall 2025** (`ML/NLP/`, Notion ID `37451f013795800b9ec0e0a831792854`, syllabus `https://cmu-l3.github.io/anlp-fall2025/`): `Class #22` / `Lecture 18` (*Scaling, Parallelism, and Distributed Training*) published; next unpublished is `Class #23`, followed by `Classes 24, 26, 27`.
     2. **Stanford EE 364A: Convex Optimization (Prof. Stephen Boyd)** (`Math/EE364A/`, Notion ID `2bc51f0137958004b041c2415c989019`, course `https://web.stanford.edu/class/ee364a/`, book `https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf`): `Lectures 1–5.2`, `Chapters 4.1–4.7`, and `Chapters 5.1–5.2` published; next unpublished is `Chapter 5.3`.
     3. **Oxford Information Theory (Prof. Sam Cohen)** (`Math/InformationTheory/`, Notion parent `34551f0137958043a167c62682e7bf86` / Oxford subpage `34751f01379580d5b29cf1ee223338f6`, playlist `https://www.youtube.com/playlist?list=PL4d5ZtfQonW3iAhXvTYCnoGEeRhxhKHMc`): `Lectures 1–3` published; next unpublished is `Lecture 4` (*Typical Sequences*, scheduled after EE 364A Chapter 5.2).
 - **Post-Cross-Verification Video Pipeline:** Immediately after the Codex (`gpt-6.2-astra`) dual-review reconciliation (`v1 r2`), generate a `< 5`-minute English **Scientific Cinematic** explainer video directly from local scripts under `output/<slug>/scientific-cinematic-video/` (never use `notebooklm-py`, which is retired):

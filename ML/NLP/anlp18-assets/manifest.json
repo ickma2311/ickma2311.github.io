@@ -1,0 +1,361 @@
+{
+  "lecture": "CMU CS11-711 Advanced NLP (Fall 2025) \u2014 Lecture 18: Parallelism and Distributed Training",
+  "version": "v1 r2",
+  "figures": [
+    {
+      "png": "parallelism-axes-and-memory-contracts.png",
+      "svg": "parallelism-axes-and-memory-contracts.svg",
+      "generator": "explicit SVG + Chrome headless raster (1600x900)",
+      "role": "lead_cover",
+      "sources": [
+        "Author synthesis of Slides 23-56",
+        "Constructed causal 4x4 1F1B schedule schematic (14 slots) and canonical 16P ZeRO N=4 totals",
+        "Official 18_parallelism code: basic_comm.py, dist_sgd.py"
+      ]
+    },
+    {
+      "png": "memory-wall-and-activation-scaling.png",
+      "svg": "memory-wall-and-activation-scaling.svg",
+      "generator": "matplotlib 200dpi (8x4.5 in) -> opaque RGB 1600x900 PNG",
+      "role": "memory_wall_and_activations",
+      "sources": [
+        "Left: Lecture Slides 12 & 14 static memory equations and 1B-405B table",
+        "Right: Constructed 70B evaluation (L=80, h=8192, n_heads=64, bs=1) of Slide 16 m_act formula"
+      ]
+    },
+    {
+      "png": "cluster-scaling-and-best-mfu.png",
+      "svg": "cluster-scaling-and-best-mfu.svg",
+      "generator": "matplotlib 200dpi (8x4.5 in) -> opaque RGB 1600x900 PNG",
+      "role": "cluster_bandwidth_and_best_mfu",
+      "sources": [
+        "Left: Measured 256 MB AllReduce medians across 1-64 nodes (Slide 43)",
+        "Right: Best 3D+ZeRO MFU and parallelism configurations across 1-64 8xH100 nodes (Slide 56)"
+      ]
+    }
+  ],
+  "verified_math": {
+    "slide_transcriptions": {
+      "static_memory_slide12_14": [
+        {
+          "params_B": 1,
+          "fp32_or_bf16_no_fp32_grad_acc_16P_GB": 16,
+          "slide12_mixed_formula_18P_GB": 18,
+          "bf16_with_fp32_grad_acc_20P_GB": 20
+        },
+        {
+          "params_B": 7,
+          "fp32_or_bf16_no_fp32_grad_acc_16P_GB": 112,
+          "slide12_mixed_formula_18P_GB": 126,
+          "bf16_with_fp32_grad_acc_20P_GB": 140
+        },
+        {
+          "params_B": 70,
+          "fp32_or_bf16_no_fp32_grad_acc_16P_GB": 1120,
+          "slide12_mixed_formula_18P_GB": 1260,
+          "bf16_with_fp32_grad_acc_20P_GB": 1400
+        },
+        {
+          "params_B": 405,
+          "fp32_or_bf16_no_fp32_grad_acc_16P_GB": 6480,
+          "slide12_mixed_formula_18P_GB": 7290,
+          "bf16_with_fp32_grad_acc_20P_GB": 8100
+        }
+      ],
+      "allreduce_medians_slide43": {
+        "nodes": [
+          1,
+          2,
+          4,
+          8,
+          16,
+          32,
+          64
+        ],
+        "medians_gbps": [
+          436.0,
+          361.7,
+          160.1,
+          99.6,
+          84.7,
+          64.9,
+          31.9
+        ]
+      },
+      "slide56_best_configs": {
+        "nodes": [
+          1,
+          2,
+          4,
+          8,
+          16,
+          32,
+          64
+        ],
+        "models_B": [
+          "1.34B",
+          "3.57B",
+          "8.86B",
+          "80.0B"
+        ],
+        "mfu_pct": [
+          [
+            44.32,
+            46.68,
+            45.22,
+            null
+          ],
+          [
+            41.59,
+            43.77,
+            43.94,
+            null
+          ],
+          [
+            38.38,
+            40.39,
+            43.31,
+            14.76
+          ],
+          [
+            32.47,
+            35.53,
+            39.5,
+            30.65
+          ],
+          [
+            29.46,
+            34.59,
+            36.33,
+            34.29
+          ],
+          [
+            23.2,
+            26.77,
+            32.71,
+            30.75
+          ],
+          [
+            5.25,
+            10.49,
+            18.69,
+            17.79
+          ]
+        ],
+        "mem_GB": [
+          [
+            41.76,
+            56.87,
+            63.07,
+            null
+          ],
+          [
+            19.45,
+            54.31,
+            58.34,
+            null
+          ],
+          [
+            16.39,
+            53.33,
+            61.1,
+            65.97
+          ],
+          [
+            16.27,
+            36.73,
+            59.09,
+            63.07
+          ],
+          [
+            38.84,
+            66.2,
+            66.88,
+            61.18
+          ],
+          [
+            19.57,
+            38.98,
+            63.39,
+            64.21
+          ],
+          [
+            8.4,
+            16.42,
+            57.76,
+            53.46
+          ]
+        ],
+        "configs": [
+          [
+            "DP4 TP1 PP2\nGAS16 MBS4 Z1",
+            "DP4 TP1 PP2\nGAS32 MBS2 Z1",
+            "DP2 TP1 PP4\nGAS128 MBS1 Z1",
+            "No config\nreported"
+          ],
+          [
+            "DP8 TP1 PP2\nGAS32 MBS1 Z1",
+            "DP8 TP1 PP2\nGAS16 MBS2 Z1",
+            "DP4 TP4 PP1\nGAS16 MBS4 Z1",
+            "No config\nreported"
+          ],
+          [
+            "DP16 TP1 PP2\nGAS16 MBS1 Z1",
+            "DP16 TP1 PP2\nGAS8 MBS2 Z1",
+            "DP16 TP1 PP2\nGAS16 MBS1 Z1",
+            "DP1 TP8 PP4\nGAS256 MBS1 Z0"
+          ],
+          [
+            "DP32 TP1 PP2\nGAS8 MBS1 Z1",
+            "DP32 TP1 PP2\nGAS8 MBS1 Z1",
+            "DP32 TP1 PP2\nGAS8 MBS1 Z1",
+            "DP1 TP4 PP16\nGAS256 MBS1 Z0"
+          ],
+          [
+            "DP64 TP2 PP1\nGAS1 MBS4 Z0",
+            "DP32 TP4 PP1\nGAS1 MBS8 Z0",
+            "DP16 TP8 PP1\nGAS2 MBS8 Z0",
+            "DP1 TP4 PP32\nGAS256 MBS1 Z0"
+          ],
+          [
+            "DP64 TP4 PP1\nGAS1 MBS4 Z0",
+            "DP64 TP4 PP1\nGAS1 MBS4 Z0",
+            "DP32 TP8 PP1\nGAS1 MBS8 Z0",
+            "DP4 TP4 PP16\nGAS64 MBS1 Z1"
+          ],
+          [
+            "DP128 TP2 PP2\nGAS1 MBS2 Z1",
+            "DP128 TP4 PP1\nGAS1 MBS2 Z1",
+            "DP128 TP4 PP1\nGAS1 MBS2 Z0",
+            "DP32 TP16 PP1\nGAS4 MBS2 Z1"
+          ]
+        ]
+      }
+    },
+    "chart_read_approximations": {
+      "slide32_dp_scaling": "DP=8 (~40k tok/s/GPU), DP=16 (-6.3%), DP=32 (-6.0%), DP=64 (-12.0%), DP=128 (-15.0%), DP=256 (-40.6% -> ~15.5k tok/s/GPU); memory ~36.7 GB/GPU",
+      "slide48_1f1b_approx": "m=PP-1: ~7.4k..8.0k (PP=2..8) vs m=32: ~15.3k (PP=2), ~13.9k (PP=4, -9.5%), ~11.6k (PP=8, -16.1%); gains ~2.1x, ~1.7x, ~1.5x"
+    },
+    "calculated_values": {
+      "zero_canonical_16B": {
+        "N": 4,
+        "formula_regime": "16P = 2P (BF16 weights) + 2P (BF16 grads) + 12P (FP32 master + Adam m, v)",
+        "stages": [
+          {
+            "stage": "DP (ZeRO-0)",
+            "formula": "16P",
+            "at_N1_P": 16.0,
+            "at_N4_P": 16.0
+          },
+          {
+            "stage": "ZeRO-1 (Opt)",
+            "formula": "4P + 12P/N",
+            "at_N1_P": 16.0,
+            "at_N4_P": 7.0
+          },
+          {
+            "stage": "ZeRO-2 (Opt+Grad)",
+            "formula": "2P + 14P/N",
+            "at_N1_P": 16.0,
+            "at_N4_P": 5.5
+          },
+          {
+            "stage": "ZeRO-3 (Opt+Grad+Param)",
+            "formula": "16P/N",
+            "at_N1_P": 16.0,
+            "at_N4_P": 4.0
+          }
+        ]
+      },
+      "activation_formula_70b_constructed": {
+        "L": 80,
+        "h": 8192,
+        "n_heads": 64,
+        "bs": 1,
+        "rows": [
+          {
+            "seq": 1024,
+            "linear_GB": 22.82,
+            "quadratic_attn_GB": 26.84,
+            "total_GB": 49.66,
+            "attn_share_pct": 54.1
+          },
+          {
+            "seq": 2048,
+            "linear_GB": 45.63,
+            "quadratic_attn_GB": 107.37,
+            "total_GB": 153.01,
+            "attn_share_pct": 70.2
+          },
+          {
+            "seq": 4096,
+            "linear_GB": 91.27,
+            "quadratic_attn_GB": 429.5,
+            "total_GB": 520.76,
+            "attn_share_pct": 82.5
+          },
+          {
+            "seq": 8192,
+            "linear_GB": 182.54,
+            "quadratic_attn_GB": 1717.99,
+            "total_GB": 1900.52,
+            "attn_share_pct": 90.4
+          },
+          {
+            "seq": 16384,
+            "linear_GB": 365.07,
+            "quadratic_attn_GB": 6871.95,
+            "total_GB": 7237.02,
+            "attn_share_pct": 95.0
+          }
+        ]
+      },
+      "batch_decomposition_slide31": {
+        "slide31_rounded_target_seqs": 1024,
+        "slide31_seq_len": 4000,
+        "exact_4M_at_4000_seqs": 1000,
+        "rounded_1024_at_4000_tokens": 4096000,
+        "mbs": 2,
+        "dp_128_grad_acc": 4,
+        "quiz_dp_512_grad_acc": 1
+      },
+      "allreduce_drop_1_to_4_pct": 63.3,
+      "allreduce_drop_1_to_64_pct": 92.7,
+      "constructed_1f1b_4x4_slots": 14,
+      "constructed_1f1b_events": {
+        "0,0": "F1",
+        "1,1": "F1",
+        "2,2": "F1",
+        "3,3": "F1",
+        "3,4": "B1",
+        "2,5": "B1",
+        "1,6": "B1",
+        "0,7": "B1",
+        "0,1": "F2",
+        "1,2": "F2",
+        "2,3": "F2",
+        "3,5": "F2",
+        "3,6": "B2",
+        "2,7": "B2",
+        "1,8": "B2",
+        "0,9": "B2",
+        "0,2": "F3",
+        "1,3": "F3",
+        "2,4": "F3",
+        "3,7": "F3",
+        "3,8": "B3",
+        "2,9": "B3",
+        "1,10": "B3",
+        "0,11": "B3",
+        "0,3": "F4",
+        "1,4": "F4",
+        "2,6": "F4",
+        "3,9": "F4",
+        "3,10": "B4",
+        "2,11": "B4",
+        "1,12": "B4",
+        "0,13": "B4"
+      }
+    }
+  }
+}
