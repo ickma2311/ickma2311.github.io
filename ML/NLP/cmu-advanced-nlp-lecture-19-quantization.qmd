@@ -1,0 +1,241 @@
+---
+title: "Quantization Shrinks Weights Until Outliers Break the Scale"
+subtitle: "CMU Advanced NLP · Lecture 19: Efficiency and Quantization"
+author: "Chao Ma"
+date: "2026-12-09"
+categories: [NLP, Quantization, Efficiency, Systems, Inference, Fine-Tuning]
+description: "How integer and floating-point bit layouts govern LLM memory, why activation outliers break naive INT8 quantization above 6.7B parameters, and how LLM.int8(), GGUF super-blocks, NVFP4, QAT, and QLoRA recover accuracy."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+execute:
+  enabled: false
+image: anlp19-assets/quantization-precision-and-outlier-split.png
+resources:
+  - anlp19-assets/create_figures.py
+  - anlp19-assets/manifest.json
+---
+
+<iframe width="100%" height="500" src="https://www.youtube.com/embed/-Nax5r4VhwE" title="CMU Advanced NLP Fall 2025 (19): Quantization" frameborder="0" allowfullscreen></iframe>
+
+In [Lecture 18](cmu-advanced-nlp-lecture-18-parallelism.qmd), fitting an oversized language model meant spreading weights, activations, and optimizer states across more GPUs. **Quantization** attacks the same memory wall from the opposite direction: keeping the model on a single GPU or laptop by representing each weight—and optionally each activation—with fewer bits ([slides, pp. 2–4](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=2); [00:02–05:22](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2s)).
+
+Sean Welleck's Lecture 19 (Class #23 on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), November 11, 2025; [slides PDF, 43 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf); course code in [`19_quantization`](https://github.com/cmu-l3/anlp-fall2025-code/tree/main/19_quantization); [Fall 2025 recording on YouTube](https://www.youtube.com/watch?v=-Nax5r4VhwE), `69m36s`) develops quantization in three stages ([slide, p. 5](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=5)):
+
+1. **Number representations on hardware ([slides, pp. 6–13](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=6); [06:46–23:35](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=406s)):** Unsigned integers, two's-complement signed integers, IEEE 754 floating-point fields (`FP32`, `FP16`, `BF16`), and the real tensor layout of `Qwen3-8B`.
+2. **Quantizing for inference ([slides, pp. 14–35](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=14); [25:48–61:27](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=1548s)):** Absmax and zero-point `INT8` quantization, `INT8 × INT8 → INT32` matrix multiplication, outlier collapse, `LLM.int8()` mixed-precision decomposition ([Dettmers et al., 2022](https://arxiv.org/abs/2208.07339)), `GGML`/`GGUF`/`llama.cpp` mixed-precision `K`-quants, and Blackwell `NVFP4`.
+3. **Quantization and training ([slides, pp. 36–41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=36); [61:45–68:00](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3705s)):** Quantization-Aware Training (`QAT`) with fake-quantize nodes, real-world reasoning recovery (`Llama Nemotron Super`, `Kimi-K2-Thinking`), and 4-bit fine-tuning with paged optimizer offloading in `QLoRA` ([Dettmers et al., 2023](https://arxiv.org/abs/2305.14314)).
+
+![Quantization Shrinks Weights Until Outliers Break the Scale. Three linked views summarize the lecture's core mechanism: (1) Left compares bit layouts for Float32 (1+8+23 stored fraction), Float16 (1+5+10), BFloat16 (1+8+7), two's-complement INT8 (MSB weight -128 plus 7 bits +64..+1), and Blackwell NVFP4 (1+2+1 E2M1 plus FP8 E4M3 per-16-value block scale and FP32 per-tensor scale), alongside the FP32 worked example 5.5 and Qwen3-8B storage from ~16 GB BF16 down to 5.03 GB Q4_K_M; (2) Top-right reproduces the basics.ipynb 12-element absmax outlier demo, showing scale falling from 317.5 to 1.27, 11 normal values crushed to {0, 1}, and MSE jumping ~64.5k× (from 9.30e-7 to 0.0600); (3) Bottom-right maps LLM.int8() mixed-precision decomposition on the toy 3×5 activation matrix X (2 of 5 outlier columns) and 5×2 weight matrix W, routing outlier columns to exact FP16 and regular columns to vector-wise INT8 before summing into the 3×2 FP16 output (author-computed FP16 output MSE drops from 0.7176 naive to 0.0; study scale in ≥6.7B LMs is ~0.1% outlier dims).](anlp19-assets/quantization-precision-and-outlier-split.png){fig-alt="Three-part systems diagram titled Quantization Shrinks Weights Until Outliers Break the Scale. Left column compares Float32 (1 sign, 8 exponent, 23 fraction), Float16 (1+5+10), BFloat16 (1+8+7), two's-complement INT8 (MSB weight -128 plus +64..+1), and NVFP4 (1+2+1 E2M1 plus FP8 E4M3 per 16 values and FP32 tensor scale), with FP32 example 5.5 and Qwen3-8B storage dropping from BF16 ~16 GB to Q4_K_M 5.03 GB. Top-right contrasts basics.ipynb 12-element absmax INT8 cleanly (max 0.4, scale 317.5, 4 codes across 222 intervals, MSE 9.30e-7) against adding 100.0 (scale 1.27, 11 values crushed to 0 or 1, MSE 0.0600, about 64.5k times higher). Bottom-right diagrams LLM.int8() on a 3x5 FP16 X (2 of 5 outlier columns; ~0.1% in >=6.7B LMs) and 5x2 W, routing regular columns to vector-wise INT8 with INT32 accumulation and outlier columns to exact FP16, then summing into 3x2 Out_FP16 (MSE 0.0 vs 0.7176 naive)."}
+
+Why does bit width decide whether a model runs locally? Consider the lecture's `Qwen3-8B` memory budget ([slides, pp. 3–4](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=3); [02:30–05:22](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=150s)):
+
+- Using the lecture's rounded `8B × 2 bytes` estimate (`BF16`, shown per tensor on [slide, p. 13](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=13)), weights alone take **`~16 GB`**.
+- Applying the lecturer's illustrative `1.5×` multiplier for inference activations and runtime overhead ([03:37–03:42](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=217s)) gives an assumed working set of **`~24 GB`** ([slide, p. 3](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=3)). That forces disk swapping on a `16 GB` MacBook Air ([03:50](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=230s)) and triggers out-of-memory errors or slow offloading on a `16 GB` NVIDIA T4 GPU ([04:14–04:38](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=254s)).
+- Quantized `4`-bit checkpoints drop the listed model file size to **`6.07 GB`** (`unsloth/Qwen3-8B-bnb-4bit`, [slide, p. 4](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=4); [05:13–05:22](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=313s)) or **`5.03 GB`** (`Qwen3-8B-Q4_K_M.gguf`, [slide, p. 32](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=32)), enabling live local inference on a laptop ([56:41–57:09](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3401s); actual runtime VRAM still depends on sequence length and KV cache).
+
+---
+
+## 1. Number Representations on a Computer
+
+Every tensor on disk or in HBM is a flat bit string grouped into `8`-bit bytes ([slides, pp. 6–7](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=6)). The data type tells hardware how to interpret those bits—and sets the trade-off between **dynamic range** (the largest and smallest magnitudes representable) and **precision** (spacing between adjacent representable numbers).
+
+### Unsigned and Signed Integers
+
+- **Unsigned integer (`U8`, `U16`, `U32`, [slide, p. 8](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=8); [07:30](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=450s)):** Each bit $b_k \in \{0,1\}$ carries weight $2^k$, giving value $\sum_{k=0}^{B-1} b_k 2^k \in [0, 2^B - 1]$. On Slide 8, the byte `01010110` evaluates to $2^6 + 2^4 + 2^2 + 2^1 = 64 + 16 + 4 + 2 = 86$. Standard ranges are `U8`: $[0, 255]$, `U16`: $[0, 65{,}535]$, and `U32`: $[0, 4{,}294{,}967{,}295]$.
+- **Two's-complement signed integer (`INT8`, `INT16`, `INT32`, [slide, p. 9](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=9); [10:12](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=612s)):** Rather than using sign-magnitude, two's complement assigns weight $-2^{B-1}$ to the most significant bit and $+2^k$ to the remaining $B-1$ bits (for `INT8`: bit weights $-128, 64, 32, 16, 8, 4, 2, 1$, yielding $[-128, 127]$). Negating a number flips all bits and adds `1`: negating `+86` (`01010110`) flips bits to `10101001` (shown as the flipped intermediate on Slide 9) and adding `1` gives `10101010` $= -128 + 32 + 8 + 2 = -86$.
+
+### Floating-Point Formats: `FP32`, `FP16`, and `BF16`
+
+For **normal** floating-point numbers ($0 < \text{exponent} < 2^E - 1$), IEEE 754 binary scientific notation encodes a hidden leading `1` before the stored fraction bits ([slides, pp. 10–12](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=10); [11:43–19:33](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=703s)):
+
+$$
+\text{value} = (-1)^{\text{sign}} \times (1.\text{fraction})_2 \times 2^{\text{exponent} - \text{bias}}, \qquad 0 < \text{exponent} < 2^E - 1.
+$$
+
+Storing `exponent` as an unsigned integer shifted by `bias` $= 2^{E-1}-1$ avoids a separate exponent sign bit (all-zero and all-one exponents are reserved for zero/subnormals and $\pm\infty$/`NaN`). On [slide, p. 11](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=11), the `FP32` bit pattern `0 | 10000001 | 011000...0` decodes as:
+
+1. $\text{sign} = 0 \implies +$.
+2. $\text{exponent} = (10000001)_2 = 129$, so $\text{exponent} - 127 = 2$.
+3. $\text{significand} = 1 + 0 \cdot 2^{-1} + 1 \cdot 2^{-2} + 1 \cdot 2^{-3} = 1 + 0.25 + 0.125 = 1.375$.
+4. $\text{value} = 1.375 \times 2^2 = 5.5$.
+
+Halving `FP32` to `16` bits trades exponent range against stored fraction precision ([slide, p. 12](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=12); [18:02–19:33](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=1082s)):
+
+| Format | Total Bits | Sign | Exponent (`bias`) | Stored Fraction (Total Significand) | Approx. Max Finite | Core Trade-off |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `Float32` | 32 | 1 | 8 (`127`) | 23 (`24` bits) | $\approx 3.40 \times 10^{38}$ | Full dynamic range and high precision (`~7` decimal digits), `4 B`/param. |
+| `Float16` | 16 | 1 | 5 (`15`) | 10 (`11` bits) | $65{,}504$ | Higher precision than `BF16`, but narrow range overflows/underflows gradients easily without loss scaling. |
+| `BFloat16` | 16 | 1 | 8 (`127`) | 7 (`8` bits) | $\approx 3.39 \times 10^{38}$ | Matches `FP32` exponent range (stable training, simple truncation from `FP32`), with coarser spacing (`~2.4` decimal digits). |
+
+Inspecting `Qwen/Qwen3-8B` on Hugging Face ([slide, p. 13](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=13)) shows every tensor stored natively in `BF16`: the token embedding (`[151936, 4096]`), `36` Transformer layers with MLP projections (`down_proj [4096, 12288]`, `gate_proj [12288, 4096]`, `up_proj [12288, 4096]`), GQA attention projections (`q_proj [4096, 4096]`, `o_proj [4096, 4096]`, `k_proj [1024, 4096]`, `v_proj [1024, 4096]`), and small RMSNorm vectors (`[4096]` and `[128]`). Across large Transformer LMs in general, [slide, p. 16](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=16) cites Ilharco et al. (2020) ([27:54](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=1674s)) that feed-forward and attention linear projections account for **`~95%` of parameters** and **`65–85%` of computation** (for `Qwen3-8B` specifically, its large `151,936`-token vocabulary means the `36` layers' listed projection matrices sum to `~6.95B` parameters, or `~85%` of its `8.2B` total—still the dominant share).
+
+---
+
+## 2. Linear `INT8` Quantization: Absmax vs. Zero-Point
+
+Quantization maps values from a high-precision set into a smaller discrete set, incurring **quantization error** $e = x - \hat{x}$ ([slide, p. 15](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=15); [25:50–26:43](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=1550s)). Lecture 19 derives two foundational `INT8` mappings and implements both in [`basics.ipynb`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/19_quantization/basics.ipynb).
+
+### Absmax (Symmetric) Quantization
+
+Given an `FP16` tensor $X_{f16} \in \mathbb{R}^{T \times h}$ ([slide, p. 17](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=17); [29:31](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=1771s)), **absmax** rescales symmetrically into $[-127, 127]$ using a single scale factor $s_x$ (falling back to $s_x = 1$ if $\max |X_{f16}| = 0$, as coded in `basics.ipynb`):
+
+$$
+s_x = \begin{cases} \dfrac{127}{\max_{i,j} |X_{f16, ij}|} & \text{if } \max_{i,j}|X_{f16,ij}| > 0, \\ 1 & \text{otherwise}, \end{cases}
+\qquad X_{i8} = \operatorname{round}(s_x \cdot X_{f16}), \qquad \hat{X} = \frac{X_{i8}}{s_x}.
+$$
+
+Because zero maps strictly to `0`, matrix multiplication $XW$ ($X \in \mathbb{R}^{T \times h}$, $W \in \mathbb{R}^{h \times o}$) factors out the scales cleanly ([slide, p. 19](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=19); [33:01](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=1981s)):
+
+$$
+XW \approx \frac{1}{s_x s_w} Q(X) Q(W) = \frac{1}{s_x s_w} Z_{i32},
+$$
+
+where $Q(X)Q(W)$ executes `INT8 × INT8` arithmetic and accumulates into an `INT32` buffer $Z_{i32} \in \mathbb{Z}^{T \times o}$ so dot products never overflow 8 bits (at $h=4096$, the worst-case sum $4096 \times 127^2 \approx 6.6 \times 10^7$ stays well below `INT32`'s $2.15 \times 10^9$ limit). **Vector-wise quantization** sharpens precision by assigning one scale per row of $X$ and one scale per column of $W$ (guarding any all-zero row or column with $C = 1$ so division stays well-defined), then rescaling the `INT32` product with the outer product of inverse scales ([slide, p. 19](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=19); [34:47](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2087s)).
+
+### Zero-Point (Asymmetric) Quantization
+
+When values are asymmetric—such as post-ReLU activations in $[0, x_{\max}]$—symmetric absmax leaves the entire negative half $[-128, -1]$ unused ([slide, p. 21](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=21); [36:48–39:48](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2208s)). **Zero-point quantization** maps $[x_{\min}, x_{\max}]$ across the `255` integer intervals of $[-128, 127]$:
+
+- **Slide 21 schematic equations** (for $x_{\max} > x_{\min}$, with `INT8` top endpoint `+127`; Slide 21's right-hand drawing accidentally prints `-127`):
+  $$
+  s = \frac{255}{x_{\max} - x_{\min}}, \qquad \text{offset} = -\operatorname{round}(s \cdot x_{\min}) - 128, \qquad \text{INT8} = \operatorname{round}(s \cdot \text{FP}) + \text{offset}, \qquad \widehat{\text{FP}} = \frac{\text{INT8} - \text{offset}}{s}.
+  $$
+- **Course notebook implementation (`basics.ipynb`, [slide, p. 22](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=22)):** Sets `scale = 1.0` when $x_{\max} = x_{\min}$, clips `zero_point = clip(round(-128 - x_min * scale), -128, 127)` into `INT8`, and computes `x_q = clip(round(x * scale + zero_point), -128, 127)`. Adding `zero_point` inside `round()` can differ from `round(s * x) + offset` at half-integer ties, and clipping `zero_point` to `[-128, 127]` assumes `zero_point` stays in-range (true whenever $0 \in [x_{\min}, x_{\max}]$; on a strictly positive vector like `[1, 2]`, unbounded `offset = -383` saturates to `-128` in the notebook's `INT8` clip and collapses both entries to `127`).
+
+### Course-Code Comparison (`basics.ipynb`, Slides 18 & 22)
+
+Running both methods on the exact asymmetric vector $x = [-3.0, 1.0, 2.0, 4.0]$ from [`basics.ipynb`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/19_quantization/basics.ipynb) ([slides, pp. 18, 22](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=18)):
+
+| Method (`basics.ipynb`) | Scale $s$ | Offset (`zp`) | Quantized `INT8` | Dequantized $\hat{x}$ | MSE |
+| --- | ---: | ---: | --- | --- | ---: |
+| Absmax | `31.750` | `0` | `[-95, 32, 64, 127]` | `[-2.9921, 1.0079, 2.0157, 4.0000]` | `9.300e-5` |
+| Zero-point | `36.429` | `-19` | `[-128, 17, 54, 127]` | `[-2.9922, 0.9882, 2.0039, 4.0078]` | `6.920e-5` |
+
+Because zero-point spans all `255` integer intervals instead of stopping at `-95`, its quantization step shrinks by `12.8%` and its MSE drops by **`25.6%`**. (On a second course example `[-3.112, 1.567, 2.789, 4.345]`, absmax yields `[-91, 46, 82, 127]` with `MSE = 7.90e-5`, [slide, p. 18](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=18).)
+
+---
+
+## 3. Why Outliers Break Naive `INT8`—and How `LLM.int8()` Fixes It
+
+Because both absmax and zero-point calibrate their step size from the tensor's extreme values, one huge entry stretches the step size for every other number in the tensor ([slides, pp. 23–26](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=23); [41:24](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2484s)).
+
+### How Fast Error Explodes (`basics.ipynb` & Controlled MatMul Check)
+
+1. **12-element vector demo (`basics.ipynb`, [slide, p. 24](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=24)):** Starting from `[-0.3, 0.1, 0.2, 0.4]` repeated three times, absmax maps the 4 distinct values to `[-95, 32, 64, 127]` (spanning `222` intervals) with `MSE = 9.30 × 10⁻⁷` (printed as `0.000001`). Replacing the final `0.4` with `100.0` drops the absmax scale from `317.5` to `1.27`. All `11` normal values round into `{0, 1}`, and MSE spikes **`≈64.5k×`** (`64,530.3×`) to `0.060013`. Zero-point (`MSE = 0.014756`) is `4.07×` lower than absmax, yet still degrades **`≈21.3k×`** (`21,321.8×`) over its clean baseline (`6.92 × 10⁻⁷`).
+2. **Matrix multiplication demos ([slides, pp. 20, 26](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=20)):** In the lecture, two separate random `8 × 4 × 3` runs illustrate clean vs. outlier matmul MSE: `0.000188` without outliers (Slide 20) versus `0.628551` after scaling column `1` by `100×` (`X[:, 1] *= 100.0`, Slide 26 / `basics.ipynb`). Because `basics.ipynb` draws fresh random `W` and `X` on each execution, those two slides are not directly comparable as a single-variable ratio.
+   - **Author-run controlled experiment (fixed Slide 26 `W`, same base `X`):** Taking the printed Slide 26 `W` and `X` matrices (`float16`, with `float64` dequantize scale) and comparing `X_clean` (unscaling column `1` back by `/ 100.0`) against `X_outlier` isolates the outlier column alone: clean `INT8` absmax matmul achieves `MSE = 0.000290`, while multiplying column `1` by `100×` raises MSE **`2,154×`** to `0.6242` (Slide 26's full-precision printed `0.628551` comes from the unrounded in-memory `W` and `X` tensors before display truncation).
+
+### Emergent Outliers and `LLM.int8()` ([Dettmers et al., 2022](https://arxiv.org/abs/2208.07339))
+
+Dettmers et al. (2022) showed that column-structured activation outliers emerge systematically in large Transformers ([slides, pp. 25, 27–29](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=25); [43:18–49:33](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2598s)):
+
+- **Emergence threshold:** Across the Transformer LMs studied in Dettmers et al. (2022), once scale reaches **`≥ 6.7B` parameters**, systematic large-magnitude outlier feature columns appear in **`100%` of layers** ([slide, p. 25](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=25); [43:58](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2638s)). On the separate **OPT zero-shot accuracy** benchmark ([slide, p. 28](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=28)), naive 8-bit tracks 16-bit through `2.7B`, then drops sharply at `6.7B` (`~0.46` vs `~0.69`) and collapses to `~0.32–0.33` from `13B` to `175B`.
+- **Sparsity enables mixed-precision decomposition:** Only **`~0.1%` of activation feature dimensions** are outliers ([slide, p. 27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=27); [46:04](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2764s)). `LLM.int8()` partitions the inner dimension $h$ into the small outlier index set $O$ and regular complement $R = \{1,\dots,h\} \setminus O$:
+
+$$
+X_{f16} W_{f16} \approx \underbrace{\frac{1}{127^2}\big(Q_{\text{row}}(X_R)\, Q_{\text{col}}(W_R)\big) \odot (C_X \otimes C_W)}_{\text{Vector-wise INT8 }(\sim 99.9\%\text{ of dims})} + \underbrace{X_O W_O}_{\text{FP16 }(\sim 0.1\%\text{ of dims})},
+$$
+
+where $C_X \in \mathbb{R}^{T \times 1}$ holds each row's absmax of $X_R$ (guarded to `1` if a row is all zeros), $C_W \in \mathbb{R}^{1 \times o}$ holds each column's absmax of $W_R$, and $C_X \otimes C_W$ rescales the `INT32` accumulator before summing with the exact `FP16` outlier product into `Out_FP16`.
+
+> **Author-computed verification on Slide 27's toy $3 \times 5$ matrix:** Slide 27 illustrates the algorithm with a toy `3 × 5` matrix $X$ (`2` of `5` columns are outliers: `{45, 12, 37}` and `{-17, -63, -83}`) and `5 × 2` matrix $W$, whose exact `FP16` product is `[[38, 34], [-167, 124], [-174, 168]]`. Before casting to `Out_FP16` (in `FP64` intermediates), naive per-tensor absmax gives `MSE = 0.7198` vs. `6.20 × 10⁻⁵` for the split path (`11,609×` lower). After casting both outputs to `FP16` as shown in the diagram, naive per-tensor absmax still has **`MSE = 0.7176`**, whereas `LLM.int8()` matches the `FP16` reference **exactly (`MSE = 0.0`)** on all six entries.
+
+![Outliers Inflate INT8 Error by ≈64.5k×; Decomposition Matches FP32 at 13B. Left (base-10 log markers, no bars): Reproducing basics.ipynb shows a single 100.0 outlier raises 12-element absmax MSE ≈64.5k× (9.30e-7 to 0.060013) and zero-point MSE ≈21.3k× (6.92e-7 to 0.014756); in an author-run controlled 8×4 × 4×3 matmul using printed Slide 26 W and the same base X, multiplying column 1 by 100× raises MSE 2,154× (0.000290 to 0.6242). Right (published C4 validation perplexity on fairseq-pretrained dense Transformers, Dettmers et al. 2022 Table 1, Slide 29): Naive Int8 absmax degrades severely at 125M (87.76 vs 25.65 FP32) and rebounds upward at 13B (19.08 vs 12.45), whereas Zeropoint LLM.int8() stays near FP32 across tested sizes and equals reported FP32 precision at 13B (12.45).](anlp19-assets/outlier-mse-and-perplexity-recovery.png){fig-alt="Two-panel data chart titled Outliers Inflate INT8 Error by ≈64.5k×; Decomposition Matches FP32 at 13B. Left panel uses markers on a base-10 log y-axis (no bars) comparing Clean vs With Outlier MSE: basics.ipynb 12-elem Absmax jumps from 9.30e-7 to 0.0600 (≈64.5k×), basics.ipynb 12-elem Zero-point jumps from 6.92e-7 to 0.0148 (≈21.3k×), and an author-run controlled 8x4x3 MatMul with fixed W jumps from 0.000290 to 0.6242 (2,154×). Right panel plots Dettmers et al. 2022 Table 1 C4 validation perplexity for fairseq dense Transformers across 125M, 1.3B, 2.7B, 6.7B, and 13B parameters: 32-bit Float (25.65, 15.91, 14.43, 13.30, 12.45), Zeropoint LLM.int8() (25.69, 15.92, 14.43, 13.24, 12.45), Int8 absmax vector-wise (35.84, 16.82, 14.98, 14.13, 16.48), and Int8 absmax (87.76, 16.55, 15.11, 14.59, 19.08)."}
+
+Slide 29's full ablation table ([Dettmers et al., 2022, Table 1](https://arxiv.org/abs/2208.07339); fairseq-pretrained dense Transformers on **C4 validation perplexity**; [slide, p. 29](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=29); [49:06](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=2946s)) proves **both** vector-wise scaling and outlier decomposition are essential:
+
+| Method (Slide 29, fairseq LMs · C4 Validation Perplexity ↓) | 125M | 1.3B | 2.7B | 6.7B | 13B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 32-bit Float | 25.65 | 15.91 | 14.43 | 13.30 | 12.45 |
+| Int8 absmax | 87.76 | 16.55 | 15.11 | 14.59 | 19.08 |
+| Int8 zeropoint | 56.66 | 16.24 | 14.76 | 13.49 | 13.94 |
+| Int8 absmax row-wise | 30.93 | 17.08 | 15.24 | 14.13 | 16.49 |
+| Int8 absmax vector-wise | 35.84 | 16.82 | 14.98 | 14.13 | 16.48 |
+| Int8 zeropoint vector-wise | 25.72 | 15.94 | 14.36 | 13.38 | 13.47 |
+| Int8 absmax row-wise + decomposition | 30.76 | 16.19 | 14.65 | 13.25 | 12.46 |
+| Absmax `LLM.int8()` (vector-wise + decomp) | 25.83 | 15.93 | 14.44 | **13.24** | **12.45** |
+| Zeropoint `LLM.int8()` (vector-wise + decomp) | **25.69** | **15.92** | **14.43** | **13.24** | **12.45** |
+
+Notice how `Int8 absmax vector-wise` alone still rebounds from `14.13` at `6.7B` up to `16.48` at `13B`, whereas adding mixed-precision outlier decomposition keeps `LLM.int8()` near `32-bit Float` across every tested size and matches reported `FP32` precision at `13B` (`12.45`).
+
+---
+
+## 4. Practical 4-Bit Formats: `GGML`/`GGUF` Super-Blocks and `NVFP4`
+
+Compressing weights down to `~4` bits for laptop serving or Blackwell data-center clusters uses **fine-grained, two-level scaling** so local blocks reduce sensitivity to distant outliers (while still sharing a coarser super-block or per-tensor scale) ([slides, pp. 30–35](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=30); [52:07–61:27](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3127s)).
+
+### `GGML`, `GGUF`, and `llama.cpp`
+
+- **Stack separation ([slides, pp. 30–33](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=30); [52:07–55:58](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3127s)):** `GGML` is the tensor-operation and quantization library (with Metal, ARM, and CUDA kernels shown on [slide, p. 31](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=31): `ggml-quants.c` and `ggml-metal.metal` dequantizing packed 4-bit nibbles via `dl * (q[i] & mask) - ml`), `GGUF` is the portable model file format, and `llama.cpp` is the inference library whose server executable (`llama-server -hf Qwen/Qwen3-8B-GGUF:Q4_K_M --port 8080`, [`llamacpp.ipynb`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/19_quantization/llamacpp.ipynb), [slide, p. 33](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=33); live MacBook demo at [56:41–57:09](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3401s)) serves quantized checkpoints locally.
+- **`Q4_K` super-blocks (`4.50` bits/weight):** `Q4_K` groups `256` weights into `8` blocks of `32` `4`-bit weights (`128 B`), stores per-block `6`-bit quantized scales and minima (`16 × 6 bits = 12 B`), and adds two `FP16` super-block factors (`d` for the block scales and `dmin` for the block minima, `4 B`), totaling `144 B` per `256` weights (`144 × 8 / 256 = 4.50` bits/weight; [llama.cpp PR #1684](https://github.com/ggml-org/llama.cpp/pull/1684), [slide, p. 30](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=30)).
+- **Mixed-precision `Q4_K_M` vs. uniform `Q4_K_S`:** While `Q4_K_S` applies `Q4_K` across all tensors, the historical `Q4_K_M` recipe promotes **half** of the designated attention-value (`attn_v`) and feed-forward-down (`ffn_down`) tensors to `6`-bit `Q6_K` (`16 × 16` super-blocks; Slide 30 prints `"Q4_6"` as a typo for `Q6_K`, while Slide 32's block-0 tensor inspector confirms `blk.0.attn_v.weight -> Q6_K` and `blk.0.ffn_down.weight -> Q6_K`) and retains small LayerNorm weights in `F32` ([slide, p. 32](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=32)). Listed `Qwen3-8B-GGUF` file sizes on Slide 32 span `5.03 GB` (`Q4_K_M`), `5.72 GB` (`Q5_0`), `5.85 GB` (`Q5_K_M`), `6.73 GB` (`Q6_K`), and `8.71 GB` (`Q8_0`).
+
+### Beyond Integers: Blackwell `NVFP4`
+
+New accelerator data types replace uniform integer grids with micro-scaled floating point. NVIDIA's **`NVFP4`** on the Blackwell GPU architecture ([slide, p. 34](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=34); [59:50](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3590s)) uses a `4`-bit **`E2M1`** element format (`1` sign, `2` exponent, `1` stored mantissa bit) with two-level scaling: one **`FP8 (E4M3)`** scale factor per `16`-value block (`+0.5` bits/weight) plus one **`FP32 (E8M23)`** per-tensor scale (`+32/N` bits/weight across $N$ tensor elements, giving `4.5 + 32/N` bits/weight for complete blocks before padding).
+
+---
+
+## 5. Quantization and Training: `QAT` and `QLoRA`
+
+Post-training quantization (`PTQ`) compresses a frozen model after training, which can degrade sensitive reasoning benchmarks ([slide, p. 35](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=35)). Part 3 covers two training-time approaches ([slides, pp. 36–40](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=36); [61:45–67:50](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3705s)).
+
+### Quantization-Aware Training (`QAT`)
+
+`QAT` fine-tunes a model with **fake-quantize** (quantize-then-dequantize) nodes inserted into layers so weights adapt to rounding noise before deployment ([slides, pp. 37–38](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=37); [61:45–64:29](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3705s)):
+
+```python
+# Slide 38 forward-pass pseudocode (scale is step size Delta = 1 / s_mul;
+# note: plain .round() yields zero autograd gradient!)
+x_fq = (x_float / scale + zp).round().clamp(qmin, qmax)
+x_fq = (x_fq - zp) * scale
+
+# Trainable PyTorch QAT uses the fused op with a straight-through estimator (STE):
+x_fq = torch.fake_quantize_per_tensor_affine(x_float, scale, zp, qmin, qmax)
+```
+
+*(Scale & gradient note: PyTorch's `scale` on Slide 38 is the quantization step size $\Delta$—reciprocal to the multiplicative `scale` on Slides 17–22—where $\Delta = (\max - \min)/255$ for affine `INT8` calibration and $\Delta = \max|x|/127$ for symmetric absmax. Running `.round()` directly in PyTorch autograd gives zero input gradient almost everywhere; trainable `QAT` uses `torch.fake_quantize_per_tensor_affine`, which keeps `x_fq` in floating point and passes gradient $\partial x_{\text{fq}}/\partial x = 1$ inside the clamp bounds via the straight-through estimator.)*
+
+Slide 38 highlights two published accuracy comparisons:
+
+- **PyTorch `QAT` vs. `PTQ` ([PyTorch blog](https://pytorch.org/blog/quantization-aware-training/), [slide, p. 38 left](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=38)):** `QAT` partially closes the gap between `PTQ` and unquantized baselines on four displayed metrics—recovering `1.1` of `2.3` points on `HellaSwag acc` (`53.2% → 54.3%` vs `55.5%`), `1.6` of `2.6` points on `HellaSwag acc_norm` (`71.8% → 73.4%` vs `74.4%`), `0.9` of `2.1` points on `ARC-Easy acc` (`72.0% → 72.9%` vs `74.1%`), and `1.9` of `3.7` points on `ARC-Easy acc_norm` (`66.9% → 68.8%` vs `70.6%`)—while `ARC-Challenge acc` shows a small regression (`41.0%` `QAT` vs `42.1%` `PTQ` and `43.0%` unquantized).
+- **NVIDIA `Llama Nemotron Super` ([NVIDIA Developer blog](https://developer.nvidia.com/blog/how-quantization-aware-training-enables-low-precision-accuracy-recovery/), [slide, p. 38 right](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=38)):** On `AIME 2024`, `PTQ` drops `22` percentage points from `58%` (`BF16`) to `36%`, and Quantization-Aware Distillation (`QAD`) restores full **`58%`** accuracy—likewise restoring `Math-500` (`90% → 96%`) and `GPQA Diamond` (`60% → 64%`), while `LiveCodeBench` stays flat at `28%` across all three methods.
+- **Production deployment ([slide, p. 39](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=39)):** `moonshotai/Kimi-K2-Thinking` applies `QAT` in post-training to ship **native `INT4` quantization** with a reported lossless `2×` speedup in low-latency mode.
+
+![Qwen3-8B Q4_K_M Uses 5.03 GB; QAD Restores Nemotron AIME 2024 from 36% to 58%. Left (Slides 3, 4, 32; linear GB scale with zero baseline): Qwen3-8B storage drops from the 16.0 GB BF16 estimate (~24 GB assumed working set vs. a 16 GB MacBook Air or T4 GPU) to 8.71 GB (Q8_0), 6.73 GB (Q6_K), 6.07 GB (unsloth 4-bit safetensors), 5.85 GB (Q5_K_M), 5.72 GB (Q5_0), and 5.03 GB (Q4_K_M). Right (Slide 38, NVIDIA Llama Nemotron Super; linear 0–100% scale with zero baseline): PTQ drops Math-500 from 96% to 90% and AIME 2024 by 22 percentage points (58% to 36%), while QAD restores exact BF16 accuracy on GPQA Diamond (64%), Math-500 (96%), and AIME 2024 (58%), with LiveCodeBench unchanged at 28%.](anlp19-assets/gguf-qat-and-qlora-tradeoffs.png){fig-alt="Two-panel measured bar chart titled Qwen3-8B Q4_K_M Uses 5.03 GB; QAD Restores Nemotron AIME 2024 from 36% to 58%. Left panel (horizontal bars from zero baseline) shows Qwen3-8B storage: BF16 16.0 GB estimate (~24 GB assumed run, with dashed 16 GB MacBook Air / T4 line), Q8_0 GGUF 8.71 GB, Q6_K GGUF 6.73 GB, unsloth 4-bit file 6.07 GB, Q5_K_M GGUF 5.85 GB, Q5_0 GGUF 5.72 GB, and Q4_K_M GGUF 5.03 GB. Right panel (grouped vertical bars from zero baseline, 0-100%, color plus hatching) shows NVIDIA Llama Nemotron Super accuracy for BF16 Baseline, PTQ, and QAD: GPQA Diamond (64%, 60%, 64%), LiveCodeBench (28%, 28%, 28%), Math-500 (96%, 90%, 96%), and AIME 2024 (58%, 36%, 58%)."}
+
+### Fine-Tuning Under Tight VRAM: `QLoRA` ([Dettmers et al., 2023](https://arxiv.org/abs/2305.14314))
+
+While `QAT` prepares a model for low-bit inference, **`QLoRA`** shrinks the GPU memory needed to fine-tune a large model on a single GPU ([slide, p. 40](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=40); [66:25–67:50](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=3985s)). Compared to standard `LoRA` (which keeps a frozen `16`-bit base Transformer alongside `16`-bit adapters and `32`-bit optimizer states), Slide 40 highlights three components:
+
+1. **4-bit frozen base Transformer:** Compresses frozen base weights to `4` bits and dequantizes on the fly during forward/backward passes so gradients flow through the frozen base into the adapters.
+2. **16-bit trainable LoRA adapters:** Updates only the small low-rank adapter matrices in `16` bits (`32`-bit optimizer states track only those adapter parameters).
+3. **Paged CPU memory offloading:** Moves `32`-bit optimizer-state pages between GPU VRAM and host CPU RAM during memory spikes (such as long sequences), trading throughput to **mitigate optimizer-state memory spikes** ([67:13–67:21](https://www.youtube.com/watch?v=-Nax5r4VhwE&t=4033s); activations and other GPU buffers can still exceed VRAM if too large).
+
+*(Paper context: In [Dettmers et al. (2023)](https://arxiv.org/abs/2305.14314), QLoRA's three named technical innovations are **4-bit NormalFloat (`NF4`)**, **double quantization** of quantization constants, and **paged optimizers**, enabling fine-tuning of a `65B`-parameter model on a single `48 GB` GPU.)*
+
+---
+
+## Key Takeaways
+
+- **Bit allocation governs range vs. precision:** `BF16` keeps `FP32`'s `8`-bit exponent (`bias 127`) so gradients stay in range, whereas `FP16` trades dynamic range (`max 65,504`) for `3` extra stored fraction bits ([slide, p. 12](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=12)).
+- **Outliers, not average weights, break linear `INT8`:** In the large Transformers studied by Dettmers et al. (2022) at `≥ 6.7B` parameters, `~0.1%` of activation columns grow large across `100%` of layers; isolating those columns in `FP16` with vector-wise `INT8` (`LLM.int8()`) stays near `32`-bit perplexity across tested sizes and equals `FP32` at `13B` (`12.45` on C4, [slides, pp. 25–29](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=25)).
+- **Two-level block scaling enables `~4.5`-bit serving:** Both `GGML`'s `Q4_K` (`144 B` per `256` weights = `4.50` bits/weight) and Blackwell `NVFP4` (`E2M1` + `FP8` per `16`-value block + `FP32` tensor scale = `4.5 + 32/N` bits/weight) reduce sensitivity to distant outliers ([slides, pp. 30, 34](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=30)).
+- **Training-time awareness closes hard reasoning drops:** When `PTQ` drops `Llama Nemotron Super` by `22` percentage points on `AIME 2024` (`58% → 36%`), `QAD` restores `58%`; for fine-tuning, `QLoRA` pairs a `4`-bit frozen base (`NF4` + double quantization) with `16`-bit adapters and paged optimizers ([slides, pp. 38–40](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf#page=38)).
+
+## Primary Sources
+
+- **Lecture slides:** Sean Welleck, *CS11-711 Advanced NLP (Fall 2025) — Lecture 19: Quantization* ([PDF, 43 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-19-quantization.pdf))
+- **Lecture recording:** [CMU Advanced NLP Fall 2025 (19): Quantization (YouTube, `69m36s`)](https://www.youtube.com/watch?v=-Nax5r4VhwE)
+- **Course notebooks:** [`19_quantization/basics.ipynb`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/19_quantization/basics.ipynb) and [`19_quantization/llamacpp.ipynb`](https://github.com/cmu-l3/anlp-fall2025-code/blob/main/19_quantization/llamacpp.ipynb)
+- **Main papers:** Dettmers et al. (2022), [*LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale*](https://arxiv.org/abs/2208.07339); Dettmers et al. (2023), [*QLoRA: Efficient Finetuning of Quantized LLMs*](https://arxiv.org/abs/2305.14314)
+- **Additional references cited in lecture:** [llama.cpp PR #1684 (`Q4_K` / `Q6_K`)](https://github.com/ggml-org/llama.cpp/pull/1684), [PyTorch QAT Blog](https://pytorch.org/blog/quantization-aware-training/), [NVIDIA QAT/QAD Blog](https://developer.nvidia.com/blog/how-quantization-aware-training-enables-low-precision-accuracy-recovery/), and [Hugging Face Quantization Overview](https://huggingface.co/docs/transformers/v4.57.1/quantization/overview)

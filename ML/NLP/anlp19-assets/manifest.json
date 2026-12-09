@@ -1,0 +1,256 @@
+{
+  "lecture": "CMU CS11-711 Advanced NLP (Fall 2025) \u2014 Lecture 19: Efficiency and Quantization",
+  "version": "v1 r2",
+  "figures": [
+    {
+      "png": "quantization-precision-and-outlier-split.png",
+      "svg": "quantization-precision-and-outlier-split.svg",
+      "generator": "explicit SVG + Chrome headless raster (1600x900)",
+      "role": "lead_cover",
+      "sources": [
+        "Author synthesis of Lecture 19 Slides 3-4, 9, 11-12, 24-29, 32, 34",
+        "Exact basics.ipynb 12-element absmax outlier demo (\u224864.5k\u00d7 MSE jump)",
+        "Author-computed FP16 output check on Slide 27 3x5 X and 5x2 W (naive 0.7176 vs split 0.0)"
+      ]
+    },
+    {
+      "png": "outlier-mse-and-perplexity-recovery.png",
+      "svg": "outlier-mse-and-perplexity-recovery.svg",
+      "generator": "matplotlib 200dpi (8x4.5 in) -> opaque RGB 1600x900 PNG",
+      "role": "outlier_mse_and_perplexity",
+      "sources": [
+        "Left: basics.ipynb 12-element vector demos + author-run controlled 8x4x3 MatMul (fixed Slide 26 W, same base X vs X[:,1]*100) on base-10 log markers",
+        "Right: Published Dettmers et al. (2022) Table 1 C4 validation perplexity on fairseq dense Transformers (Slide 29)"
+      ]
+    },
+    {
+      "png": "gguf-qat-and-qlora-tradeoffs.png",
+      "svg": "gguf-qat-and-qlora-tradeoffs.svg",
+      "generator": "matplotlib 200dpi (8x4.5 in) -> opaque RGB 1600x900 PNG",
+      "role": "gguf_and_qad_recovery",
+      "sources": [
+        "Left: Qwen3-8B storage sizes from Slides 3, 4, and 32 (zero baseline)",
+        "Right: NVIDIA Llama Nemotron Super BF16 vs PTQ vs QAD accuracy from Slide 38 (zero baseline)"
+      ]
+    }
+  ],
+  "verified_math": {
+    "asymmetric_demo_x1": {
+      "absmax": {
+        "scale": 31.75,
+        "q": [
+          -95,
+          32,
+          64,
+          127
+        ],
+        "mse": 9.300018600037166e-05
+      },
+      "zeropoint": {
+        "scale": 36.42857142857143,
+        "zp": -19,
+        "q": [
+          -128,
+          17,
+          54,
+          127
+        ],
+        "mse": 6.92041522491351e-05
+      },
+      "mse_reduction_pct": 25.59
+    },
+    "outlier_demo_12elem": {
+      "absmax_clean_mse": 9.300018600036926e-07,
+      "absmax_outlier_mse": 0.060013330026660046,
+      "absmax_ratio": 64530.33,
+      "absmax_clean_scale": 317.5,
+      "absmax_outlier_scale": 1.27,
+      "absmax_clean_q": [
+        -95,
+        32,
+        64,
+        127,
+        -95,
+        32,
+        64,
+        127,
+        -95,
+        32,
+        64,
+        127
+      ],
+      "absmax_outlier_q": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        127
+      ],
+      "zp_clean_mse": 6.920415224913097e-07,
+      "zp_outlier_mse": 0.014755555555555565,
+      "zp_ratio": 21321.78
+    },
+    "matmul_demos": {
+      "slide20_separate_run_clean_mse": 0.00018763145,
+      "slide26_separate_run_outlier_mse": 0.6285514,
+      "author_run_controlled_fixed_W_clean_mse": 0.00028984827804379165,
+      "author_run_controlled_fixed_W_outlier_mse": 0.6242136359214783,
+      "author_run_controlled_ratio": 2153.6
+    },
+    "slide27_worked_check": {
+      "Y_exact_fp16": [
+        [
+          38,
+          34
+        ],
+        [
+          -167,
+          124
+        ],
+        [
+          -174,
+          168
+        ]
+      ],
+      "naive_absmax_mse_fp64_precast": 0.7197547120206306,
+      "naive_absmax_mse_fp16_output": 0.7176106770833334,
+      "llm_int8_mse_fp64_precast": 6.20001240002198e-05,
+      "llm_int8_mse_fp16_output": 0.0,
+      "fp64_precast_reduction_ratio": 11608.9
+    },
+    "q4k_effective_bits": {
+      "weights_bytes": 128,
+      "scales_mins_bytes": 12,
+      "superblock_fp16_bytes": 4,
+      "total_bytes_per_256": 144,
+      "bits_per_weight": 4.5
+    },
+    "nvfp4_effective_bits": {
+      "e2m1_bits_per_16": 64,
+      "fp8_scale_bits_per_16": 8,
+      "formula_complete_blocks": "4.5 + 32/N bits/weight before padding"
+    },
+    "slide29_perplexity": {
+      "model_family": "fairseq-pretrained dense Transformers (C4 validation perplexity)",
+      "models": [
+        "125M",
+        "1.3B",
+        "2.7B",
+        "6.7B",
+        "13B"
+      ],
+      "fp32": [
+        25.65,
+        15.91,
+        14.43,
+        13.3,
+        12.45
+      ],
+      "int8_absmax": [
+        87.76,
+        16.55,
+        15.11,
+        14.59,
+        19.08
+      ],
+      "int8_zeropoint": [
+        56.66,
+        16.24,
+        14.76,
+        13.49,
+        13.94
+      ],
+      "int8_absmax_vectorwise": [
+        35.84,
+        16.82,
+        14.98,
+        14.13,
+        16.48
+      ],
+      "llm_int8_zeropoint": [
+        25.69,
+        15.92,
+        14.43,
+        13.24,
+        12.45
+      ],
+      "llm_int8_absmax": [
+        25.83,
+        15.93,
+        14.44,
+        13.24,
+        12.45
+      ]
+    },
+    "qwen3_8b_sizes_gb": [
+      {
+        "label": "BF16 est.\n(8B \u00d7 2B)",
+        "gb": 16.0,
+        "kind": "baseline"
+      },
+      {
+        "label": "Q8_0 GGUF\n(8-bit)",
+        "gb": 8.71,
+        "kind": "gguf"
+      },
+      {
+        "label": "Q6_K GGUF\n(6-bit)",
+        "gb": 6.73,
+        "kind": "gguf"
+      },
+      {
+        "label": "unsloth 4-bit\n(bnb file)",
+        "gb": 6.07,
+        "kind": "bnb"
+      },
+      {
+        "label": "Q5_K_M GGUF\n(5-bit)",
+        "gb": 5.85,
+        "kind": "gguf"
+      },
+      {
+        "label": "Q5_0 GGUF\n(5-bit)",
+        "gb": 5.72,
+        "kind": "gguf"
+      },
+      {
+        "label": "Q4_K_M GGUF\n(4-bit)",
+        "gb": 5.03,
+        "kind": "gguf_best"
+      }
+    ],
+    "slide38_nemotron_pct": {
+      "benchmarks": [
+        "GPQA\nDiamond",
+        "LiveCode\nBench",
+        "Math-500",
+        "AIME\n2024"
+      ],
+      "bf16": [
+        64.0,
+        28.0,
+        96.0,
+        58.0
+      ],
+      "ptq": [
+        60.0,
+        28.0,
+        90.0,
+        36.0
+      ],
+      "qad": [
+        64.0,
+        28.0,
+        96.0,
+        58.0
+      ]
+    }
+  }
+}
