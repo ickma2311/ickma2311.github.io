@@ -1,0 +1,206 @@
+---
+title: "Online Softmax Cuts O(s²) Memory; Mamba Cuts O(s²) Compute"
+subtitle: "CMU Advanced NLP · Lecture 20: Advanced Architectures I: Long Sequence Models"
+author: "Chao Ma"
+date: "2026-12-13"
+categories: [NLP, Long Context, Attention, FlashAttention, RoPE, State Space Models, Mamba]
+description: "Why standard Transformer attention hits an O(bs²h) memory wall and O(bs²d) compute wall on long sequences, how tiled online softmax, Ring Attention, and RoPE scaling extend Transformers, and how S4 and Mamba achieve linear-time sequence modeling."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+execute:
+  enabled: false
+image: anlp20-assets/long-sequence-architectures-and-tradeoffs.png
+resources:
+  - anlp20-assets/create_figures.py
+  - anlp20-assets/manifest.json
+---
+
+<iframe width="100%" height="500" src="https://www.youtube.com/embed/2uwKjBA8rX8" title="CMU Advanced NLP Fall 2025 (20): Long Sequence Models" frameborder="0" allowfullscreen></iframe>
+
+Real-world sequences span eight orders of magnitude: a sentence is `~20` tokens, a book is `50k–300k` tokens, a video at `~300` tokens/sec reaches `1M` tokens, a codebase spans `20k–1B` tokens, and a human genome holds `3B` nucleotides ([slide, p. 2](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=2); [02:24–03:14](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=144s)). Standard Transformers hit three walls as sequence length $s$ grows: **quadratic memory**, **quadratic compute**, and **costly long-context training** with sparse supervision ([slide, p. 3](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=3); [03:49](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=229s)).
+
+Sean Welleck's Lecture 20 (Class #24 on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), November 13, 2025; [slides PDF, 55 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf), with many slides adapted from Graham Neubig's Fall 2024 deck; [Fall 2025 recording on YouTube](https://www.youtube.com/watch?v=2uwKjBA8rX8), `73m14s`) organizes long-sequence modeling into four parts ([slide, p. 11](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=11); closing recap [slides, pp. 53–54](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=53), [71:46–72:34](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=4306s)):
+
+1. **Long-context benchmarks and failure modes ([slides, pp. 4–10](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=4); [06:13–14:59](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=373s)):** From `Long Range Arena` and `SCROLLS` to *Lost in the Middle*, Needle-in-a-Haystack (`NIAH`), `RULER`, long-context ICL, `LoCoMo` dialog, and multi-item aggregation in `OOLONG` ([Bertsch et al., 2025](https://arxiv.org/abs/2511.02817)).
+2. **Memory-efficient exact attention ([slides, pp. 12–21](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=12); [18:50–37:13](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=1130s)):** Why multi-head attention incurs $O(bs^2h)$ memory and HBM traffic, how online softmax ([Rabe & Staats, 2021](https://arxiv.org/abs/2112.05682)) and `FlashAttention` ([Dao et al., 2022](https://arxiv.org/abs/2205.14135)) eliminate $O(s^2)$ memory, and how `Ring Attention` ([Liu et al., 2023](https://arxiv.org/abs/2310.01889)) distributes sequence blocks across GPUs via Context Parallelism.
+3. **Length extrapolation and RoPE scaling ([slides, pp. 22–33](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=22); [39:39–48:15](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=2379s)):** Why `32K`-trained checkpoints break past `~40K`, continued training with domain-preserving upsampling ([Fu et al., 2024](https://arxiv.org/abs/2402.10171)), `RoPE ABF` vs. Position Interpolation, plus a brief catalog of approximate attention modifications (Slides 29–33, marked skipped in lecture due to time).
+4. **Linear-time alternatives: State Space Models and Mamba ([slides, pp. 34–54](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=34); [53:19–72:34](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=3199s)):** Continuous-to-discrete Zero-Order Hold (`ZOH`) discretization, `S4`'s dual convolution/recurrence view with `HiPPO` structure ([Gu et al., 2021](https://arxiv.org/abs/2111.00396)), and `Mamba` (`S6`)'s input-dependent selection $(B(x), C(x), \Delta(x))$ trained via parallel associative scan ([Gu & Dao, 2023](https://arxiv.org/abs/2312.00752)).
+
+![Online Softmax Cuts O(s²) Memory; Mamba Cuts O(s²) Compute. Three panels contrast standard attention, tiled online softmax plus Ring Attention, and linear-time SSMs (S4 to Mamba), separating Rabe & Staats's single-head TPUv3 overhead benchmarks from Dao et al.'s A100 SRAM/HBM hierarchy and Fu et al.'s two-checkpoint retrieval comparison.](anlp20-assets/long-sequence-architectures-and-tradeoffs.png){fig-alt="Three-panel architecture diagram titled Online Softmax Cuts O(s^2) Memory; Mamba Cuts O(s^2) Compute. Panel 1 Standard Attention highlights O(bs^2h) RAM and O(bs^2d) FLOPs, citing single-head TPUv3 Flax overhead of 1,000 MB at 16K and OOM from 64K to 1M (Rabe and Staats), the A100 SRAM 19 TB/s vs HBM 1.5 TB/s hierarchy (Dao et al.), and two separate 7B checkpoints on 1K-128K retrieval (Together 32K at 27.9% vs Fu et al. 80K at 88.0%). Panel 2 Online Softmax and Ring highlights O(bsd) RAM with O(bs^2d) FLOPs via tiled running-max softmax (cutting TPUv3 1-head overhead 59x to 17 MB at 16K and 256 MB at 1M) plus a 4-GPU KV Ring for Context Parallelism. Panel 3 S4 to Mamba highlights O(L) compute and O(1) sequence-length state, contrasting time-invariant S4 (FFT conv training, RNN inference) against selective Mamba S6 with input-dependent B(x), C(x), Delta(x) trained via parallel associative scan."}
+
+---
+
+## 1. Long-Context Evaluation: Beyond Retrieval to Aggregation
+
+Claiming a `128K` or `512K` context window does not prove a model uses every token equally ([slides, pp. 4–10](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=4); [06:13–14:59](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=373s)):
+
+- **Early suites ([slide, p. 5](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=5)):** `Long Range Arena` (Tay et al., 2020; mostly non-NLP synthetic and vision tasks) and `SCROLLS` (Shaham et al., 2022; long-document summarization and QA).
+- **Targeted diagnostics ([slide, p. 6](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=6)):** *Lost in the Middle* (Liu et al., 2023) exposes U-shaped accuracy where models under-attend to information buried in the middle of the prompt; Needle-in-a-Haystack (`NIAH`, Kamradt 2023) sweeps depth and length; `RULER` (Hsieh et al., 2024) compiles multi-needle, aggregation, and tracking variants.
+- **High-value use cases ([slides, pp. 7–8](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=7)):** Many-shot in-context learning (Bertsch et al., 2024, where hundreds of examples can outperform fine-tuning) and long-horizon conversational memory (`LoCoMo`, Maharana et al., 2024).
+- **Aggregation exposes true decay (`OOLONG`, [slides, pp. 9–10](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=9); [12:16–14:59](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=736s)):** Unlike single-needle lookup, `OOLONG` (Bertsch et al., 2025) requires aggregating scattered facts across an entire transcript (for example, counting how many times a Dungeons & Dragons character cast a spell) and reports a partial-credit **benchmark score**. On Slide 10 ([14:26–14:59](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=866s)), frontier models drop sharply as length increases—even though not every model has a `512K` point: on `OOLONG-synth` (`8K` to `512K`), `claude-sonnet-4` drops from `~0.75` at `8K` to `~0.47` at `256K` and `~0.42` at `512K` (while `gpt-5` falls from `~0.85` at `8K` to `~0.40` at `256K`); on `OOLONG-real` (whose first bin averages `55K`), `gemini-2.5-pro` drops from `~0.60` down to `~0.30` by `512K`.
+
+---
+
+## 2. Memory-Efficient Exact Attention: Online Softmax, FlashAttention, and Ring Attention
+
+### Why Standard Multi-Head Attention Hits an HBM Wall
+
+For batch size $b$, sequence length $s$, model width $d$, and $h$ heads (per-head width $d_k = d/h$), scaled dot-product attention computes $A = \operatorname{softmax}(QK^\top / \sqrt{d_k})$ and $\text{Out} = AV$ ([slides, pp. 12–13](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=12)):
+
+- **Compute:** Leading matrix-multiplication FLOPs are $O(bs^2d)$ for $QK^\top$ and $O(bs^2d)$ for $AV$. Splitting a fixed width $d$ into $h$ heads leaves those leading matmul FLOPs unchanged ($h \cdot bs^2 (d/h) = bs^2d$), though softmax operations still scale as $O(bs^2h)$.
+- **Memory:** Single-head attention materializes an $O(bs^2)$ score matrix; splitting into $h$ heads multiplies score storage by $h$ to **`O(bs²h)`**, whereas inputs and outputs take only $O(bsd)$ ([slide, p. 13](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=13)).
+- **GPU memory hierarchy ([slide, p. 14](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=14); [22:32–22:50](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=1352s)):** As illustrated via `FlashAttention` (Dao et al., 2022), on-chip GPU **SRAM** runs at `19 TB/s` (`20 MB` on A100), whereas off-chip **HBM** runs at `1.5 TB/s` (`40 GB`), and host CPU **DRAM** runs at `12.8 GB/s` (`>1 TB`). Materializing $O(bs^2h)$ intermediate attention matrices forces repeated slow `SRAM ↔ HBM` round trips and triggers out-of-memory failures ([slide, p. 15](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=15)).
+
+### Online Softmax: Exact Attention Without $O(s^2)$ Memory
+
+Jang (2019) and Rabe & Staats (2021) observed that for each query vector $q \in \mathbb{R}^{d_k}$ in each head, attention can be written as the ratio of an unnormalized vector numerator $v^* \in \mathbb{R}^{d_k}$ (stacked across batch, sequence, and heads into $V^* \in \mathbb{R}^{b\times s\times d}$, `O(bsd)` memory) and a scalar normalizer $s^* \in \mathbb{R}$ (stacked into $S^* \in \mathbb{R}^{b\times s\times h}$, `O(bsh)` memory), accumulated block-by-block over keys and values ([slides, pp. 16–17](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=16); [27:28](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=1648s)).
+
+Let $w'_i = q^\top k_i / \sqrt{d_k}$ denote the scaled logit for key $i$ (Slide 17 omits $1/\sqrt{d_k}$ and running-max stabilization for brevity). Initializing $m_0 = -\infty$, $v^*_0 = \mathbf{0} \in \mathbb{R}^{d_k}$, and $s^*_0 = 0$, the numerically stable recurrence across key/value blocks $B_1, \dots, B_T$ updates:
+
+$$
+m_t = \max\!\big(m_{t-1},\, \max_{i \in B_t} w'_i\big), \qquad
+v^*_t = e^{m_{t-1}-m_t} v^*_{t-1} + \sum_{i \in B_t} e^{w'_i - m_t} v_i, \qquad
+s^*_t = e^{m_{t-1}-m_t} s^*_{t-1} + \sum_{i \in B_t} e^{w'_i - m_t},
+$$
+
+yielding the exact per-head output $\operatorname{Attention}(q) = v^*_T / s^*_T$ once all blocks finish (verified in Python on random $8 \times 16$ queries and $64 \times 16$ keys/values across `16`-token blocks: max absolute difference vs. materialized softmax is `2.78 × 10⁻¹⁶`).
+
+`FlashAttention` ([Dao et al., 2022](https://arxiv.org/abs/2205.14135); [slide, p. 19](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=19)) fuses this tiled online-softmax loop into a single IO-aware CUDA kernel inside A100's `19 TB/s` SRAM, avoiding HBM writes for the $s \times s$ matrix and recomputing scores on the fly during backpropagation.
+
+![Online Softmax Cuts 16K Attention Overhead 59× and Scales Exact Attention to 1M Tokens. Transcribed from Rabe & Staats (2021) Table 2 (Slide 18; single attention head on one TPUv3 chip). Left: peak overhead above I/O on a base-10 log axis, with a separate top strip for Flax OOM failures. Right: TPUv3 compute time on a base-2 log horizontal axis and base-10 log vertical axis against an offset O(n²) slope guide.](anlp20-assets/online-attention-memory-and-time.png){fig-alt="Two-panel benchmark chart titled Online Softmax Cuts 16K Attention Overhead 59x and Scales Exact Attention to 1M Tokens, transcribed from Rabe and Staats 2021 Table 2 for one attention head on one TPUv3 chip. Left panel plots peak memory overhead above inputs and outputs on a base-10 log y-axis (markers, no bars) from n=2^8 to 2^20: Flax standard attention climbs from 0.27 MB to 4.0 MB, 64 MB, and 1,000 MB (1 GB) at 2^14 before hitting categorical OOM failures marked in a separate top strip at 2^16, 2^18, and 2^20, while memory-efficient attention stays at 17 MB at 2^14 (58.8x smaller) and 256 MB at 2^20 (vs 640 MB I/O). Right panel plots TPUv3 runtime on a base-2 log x-axis and base-10 log y-axis (0.06 ms to 45.2 s) against an offset O(n^2) slope guide, showing 15.7x to 16.1x jumps per 4x length increase from 4K to 1M."}
+
+Slide 18's full single-head TPUv3 inference table ([Rabe & Staats, 2021, Table 2](https://arxiv.org/abs/2112.05682); [slide, p. 18](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=18)) separates peak overhead above inputs/outputs from runtime:
+
+| Metric (1-Head TPUv3 Inference, Slide 18) | $n=2^8$ | $2^{10}$ | $2^{12}$ | $2^{14}$ (`16K`) | $2^{16}$ (`64K`) | $2^{18}$ (`256K`) | $2^{20}$ (`~1M`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Size of inputs & outputs | `160 KB` | `640 KB` | `2.5 MB` | `10 MB` | `40 MB` | `160 MB` | `640 MB` |
+| Standard attention overhead (Flax) | `270 KB` | `4.0 MB` | `64 MB` | **`1 GB`** | `OOM` | `OOM` | `OOM` |
+| Memory-efficient attn overhead | `270 KB` | `4.0 MB` | `16 MB` | **`17 MB`** | `21 MB` | `64 MB` | **`256 MB`** |
+| Compute time on TPUv3 | `0.06 ms` | `0.11 ms` | `0.7 ms` | `11.3 ms` | `177 ms` | `2.82 s` | `45.2 s` |
+| Relative compute speed | `±5%` | `±5%` | `-8±2%` | `-13±2%` | `—` | `—` | `—` |
+
+At `16K`, online attention cuts peak overhead **`58.8×`** using decimal `1 GB = 1,000 MB` (`60.2×` binary `1,024 MB`; `~59×` reduction) with a `-13 ± 2%` compute slowdown; beyond `16K`, Flax standard attention crashes while online attention scales to `1M` tokens (`256 MB` overhead below the `640 MB` I/O tensors). Yet from **`4K` (`2¹²`) to `1M` (`2²⁰`)**, every `4×` increase in length still multiplies runtime by **`15.7×–16.1×`** ($4^2 = 16$; early steps `256 → 1K → 4K` rise `1.83×` and `6.36×` before compute saturates), proving exact attention stays compute-quadratic.
+
+### Ring Attention / Context Parallelism ([Liu et al., 2023](https://arxiv.org/abs/2310.01889))
+
+When even linear $O(bsd)$ activations exceed one GPU's VRAM at `64K–128K+` tokens, **Ring Attention** (Context Parallelism, `CP`) distributes the online-softmax loop across a ring of GPUs ([slides, pp. 19–21](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=19); [35:01–37:13](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=2101s)):
+
+- Each GPU holds one local query block $Q_r$ while key-value blocks $(K_j, V_j)$ circulate around the ring, overlapping peer-to-peer communication with local FlashAttention compute.
+- With causal masking, contiguous blocks leave early GPUs under-utilized; **interleaved ("zig-zag") splitting** balances causal work across ranks ([slide, p. 20](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=20)).
+- Slide 21 (*The Ultra-Scale Playbook*, Tazi et al. 2025) shows an `8B` model's per-GPU memory across sequence lengths `1,024` to `131,072`: with `No Parallelism`, static weights/gradients/optimizer (`~90 GB`) already breach `80 GB`; with `TP=2, CP=1`, static state halves (`~45 GB`) yet activations push `16,384` past `80 GB`; adding **`CP=4`** (`TP=2, CP=4`) quarters activation memory so `16,384` stays near `~55 GB` (`65,536` approaches `~88 GB`, and `131,072` reaches `~132 GB`).
+
+---
+
+## 3. Length Extrapolation, RoPE Scaling, and Approximate Attention
+
+### Why Trained Transformers Fail Past Training Length
+
+Most Transformers pretrain on shorter sequences (e.g., `4K` or `32K`), and positional encodings break when evaluated out-of-distribution ([slides, pp. 23–25](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=23); [39:39–44:37](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=2379s)):
+
+- **Learned absolute encodings** have no parameters beyond the max training index; **fixed absolute** and even **relative encodings** drift out of distribution at unseen offsets.
+- **Two-checkpoint comparison ([Fu et al., 2024](https://arxiv.org/abs/2402.10171); [slides, pp. 24–25](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=24); [43:20–44:37](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=2600s)):** On the `1K–128K` needle-retrieval grid, Together AI's `LLaMA-2 7B 32K` checkpoint retrieves reliably up to `~40K` before collapsing to near zero, scoring **`27.9%`** overall. On the same grid, Fu et al.'s `80K`-trained `LLaMA-2 7B` checkpoint scores **`88.0%`**.
+- **Training recipe ([slide, p. 25](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=25)):** Rather than training only on books or synthetic long strings, Fu et al. continually train on `80K` sequences by **preserving the original domain mixture** while **upsampling long documents inside each domain**, paired with an **adjusted RoPE base** (note that Slide 25 compares two separate checkpoints rather than isolating the data-mixture and RoPE-base contributions individually).
+
+### RoPE Scaling: `RoPE ABF` vs. Position Interpolation
+
+Rotary Position Embedding (`RoPE`, [slides, pp. 26–27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=26); [48:15](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=2895s)) rotates each 2D pair of query/key dimensions at position $i$ by angle $i\theta_j$ via block-diagonal $R(\boldsymbol{\theta}, i)$, where angular frequencies follow a geometric ladder:
+
+$$
+\theta_j = b^{-2j / d_k}, \qquad j \in \Big\{0, 1, \dots, \frac{d_k}{2} - 1\Big\}, \qquad \text{default } b = 10{,}000.
+$$
+
+RoPE does **not** guarantee monotonic distance decay for every individual query-key pair—for instance, $\theta_0 = 1$ stays fixed, so vectors aligned on rotary pair `0` oscillate as $\cos s$ and repeatedly return near `1`. However, across an **equal-weight average** over all $d_k/2$ rotary pairs ($\frac{2}{d_k}\sum_j \cos(s\theta_j)$), phase cancellations produce an empirical long-range decay envelope ([slide, p. 27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=27)). Two levers adjust this spectrum before continued training:
+
+1. **`RoPE ABF` (Adjusted Base Frequency):** Increases the **base** $b$ (for instance, from $10{,}000$ to $500{,}000$ — Slide 27 abbreviates this as "increase base frequency", whereas raising $b$ leaves $\theta_0=1$ fixed and *decreases* $\theta_j = b^{-2j/d_k}$ for $j>0$, lengthening their rotation periods), which slows the average phase-cancellation decay at long distances.
+2. **Position Interpolation (`PI`):** Divides every position index by a scale factor $L'/L$ (stretching all rotation periods proportionally, including $j=0$) so extended positions map back into the pretrained phase range $[0, L]$.
+
+### Brief Note on Approximate Attention Modifications (Slides 29–33, Skipped in Lecture)
+
+Slides 29–33 list four classic architectural modifications marked *"Skipped in lecture due to time"* ([18:53](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=1133s)): **Sparse Transformers** (Child et al., 2019; fixed local + strided patterns), **Transformer-XL & Sliding Window Attention** (Dai et al., 2019; Jiang et al., 2023; fixed segment length or fixed local window with stop-gradient cache—note that attention remains quadratic *within* the current segment length), **Compressive Transformers** (Rae et al., 2019; strided compression of older KV cache), and **Low-Rank Approximations** (`Linformer`, Wang et al. 2020; `Nyströmformer`, Xiong et al. 2021; projecting keys/values to a fixed rank $k \ll s$). Each trades exact full-context pairwise interaction for sub-quadratic scaling.
+
+---
+
+## 4. Linear-Time Sequence Models: Structured State Space Models (`S4`) and `Mamba` (`S6`)
+
+To break **$O(s^2)$ compute** as well as memory, Lecture 20 pivots to **State Space Models (`SSMs`)**, unifying two classical paradigms ([slides, pp. 34–38](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=34); [53:19–61:10](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=3199s)):
+
+- **RNNs** keep constant memory in sequence length ($O(1)$ per step with respect to $L$), but sequential nonlinear updates prevent parallel training.
+- **Causal Convolutions** parallelize fully across time during training, but have fixed finite receptive fields and costly step-by-step decoding.
+
+### Continuous SSM and Zero-Order Hold Discretization
+
+A continuous-time linear state-space model maps a 1D input signal $x(t)$ through a latent state $h(t) \in \mathbb{R}^N$ to output $y(t)$ ([slides, pp. 38–41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=38); [56:23](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=3383s)):
+
+$$
+h'(t) = A h(t) + B x(t), \qquad y(t) = C h(t) + D x(t).
+$$
+
+Holding $x_k$ constant across a step of size $\Delta > 0$ (**Zero-Order Hold, `ZOH`**) yields the general discrete matrices $\bar{A} = \exp(\Delta A)$ and $\bar{B} = \int_0^{\Delta} e^{uA} B\,du$ (valid even when $A$ is singular). When $A$ is invertible, the integral evaluates to Slide 41's closed form ([slide, p. 41](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=41)):
+
+$$
+\bar{A} = \exp(\Delta A), \qquad \bar{B} = (\Delta A)^{-1}\big(\exp(\Delta A) - I\big)\cdot \Delta B,
+$$
+$$
+h_k = \bar{A} h_{k-1} + \bar{B} x_k, \qquad y_k = C h_k \quad (\text{omitting skip } D x_k).
+$$
+
+*(Note: Lecture 20 illustrates `ZOH` discretization for both `S4` and `Mamba`, whereas the original `S4` paper used bilinear discretization. For diagonal negative-real $A = \operatorname{diag}(a_1,\dots,a_N)$, each entry simplifies directly to $\bar{a}_i = e^{\Delta a_i}$ and $\bar{b}_i = \frac{e^{\Delta a_i}-1}{a_i} b_i$.)*
+
+### Dual Views of Time-Invariant `S4` (Recurrence = Convolution)
+
+When $(\bar{A}, \bar{B}, C)$ are constant across time (**Linear Time-Invariant, `LTI`**), unrolling the recurrence from $h_{-1} = 0$ turns $y_k$ into a **global causal convolution** ([slides, pp. 42–44](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=42)):
+
+$$
+y_k = \sum_{j=0}^{k} \big(C \bar{A}^{j} \bar{B}\big)\, x_{k-j} = (\bar{K} * x)_k, \qquad \bar{K} = \big(C\bar{B},\; C\bar{A}\bar{B},\; C\bar{A}^2\bar{B},\; \dots,\; C\bar{A}^{L-1}\bar{B}\big).
+$$
+
+*(Slide check: Slide 43's top kernel diagram correctly shows $C\bar{A}^2\bar{B},\, C\bar{A}\bar{B},\, C\bar{B}$, while its bottom expanded sum drops the superscript `2` on the first term—a typo the lecturer also flags at [60:28](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=3628s); the true $y_2$ is $C\bar{A}^2\bar{B}x_0 + C\bar{A}\bar{B}x_1 + C\bar{B}x_2$, verified numerically in Python against the recurrence to `8.33 × 10⁻¹⁷` max error.)*
+
+**`S4` (Algorithm 1, [slides, pp. 45–46](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=45); [64:09](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=3849s))** initializes $A$ with structured **`HiPPO`** matrices (parameterized concisely as `(D, N)` to represent structured $N \times N$ transitions per channel) alongside $B_{\text{ssm}}, C_{\text{ssm}} : (D, N)$ and $\Delta : (D)$. Training computes the length-$L$ global convolution via FFT in **$O(L \log L)$** time per channel, while autoregressive inference steps through the persistent $DN$-element state per example and layer (**$O(1)$ in sequence length $L$**).
+
+### `Mamba` (`S6`): Input-Dependent Selection and Parallel Scan
+
+Because `S4` is time-invariant, its kernel $\bar{K}$ cannot inspect the token content $x_k$: it solves fixed-offset **Copying**, yet fails on content-dependent **Selective Copying** (ignoring variable-length filler and later reproducing multiple targets in order) and **Induction Heads** (retrieving the token that followed a matching cue earlier in context) ([slides, pp. 47–48](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=47); [62:47–65:46](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=3767s)).
+
+**`S6` (Algorithm 2, [slides, pp. 49–50](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=49); [67:02–68:23](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=4022s))** makes $(B_{\text{ssm}}, C_{\text{ssm}}, \Delta)$ functions of each input tensor $x \in \mathbb{R}^{B_{\text{batch}} \times L \times D}$ (using $B_{\text{batch}}$ for batch size to distinguish it from SSM matrix $B_{\text{ssm}}$):
+
+| Component | `S4` (Algorithm 1, Time-Invariant) | `S6` (Algorithm 2, Selective) | Role in Memory Dynamics |
+| --- | --- | --- | --- |
+| $A$ | `(D, N)` structured (`HiPPO`) | `(D, N)` structured | Base state decay/oscillation structure |
+| $B_{\text{ssm}}$ | `(D, N)` static parameter | **`(B_batch, L, N) ← s_B(x)`** | Controls **what** enters hidden state $h_k$ |
+| $C_{\text{ssm}}$ | `(D, N)` static parameter | **`(B_batch, L, N) ← s_C(x)`** | Controls **what** is read from $h_k$ |
+| $\Delta$ | `(D)` static $\tau_\Delta(\text{Param})$ | **`(B_batch, L, D) ← τ_Δ(Param + s_Δ(x))`** | Continuous gate: large $\Delta$ strongly writes new $x_k$; small $\Delta \to 0$ sets $\bar{A} \to I$ to preserve state |
+| Training & State | $O(L \log L)$ FFT conv; $DN$ state ($O(1)$ in $L$) | **$O(L)$ work, $O(\log L)$ parallel depth scan**; $DN$ state | Time-varying linear recurrence trained in parallel without $L \times L$ attention |
+
+Because the time-varying linear recurrence $h_k = \bar{A}_k h_{k-1} + \bar{B}_k x_k$ composes associatively via $(a_2, b_2) \circ (a_1, b_1) = (a_2 a_1,\, a_2 b_1 + b_2)$, `S6` runs a **hardware-aware parallel prefix scan** inside SRAM ([slide, p. 50](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=50)). The **Mamba architecture** ([slide, p. 51](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=51)) then embeds `S6` inside a gated `Conv → SiLU → S6` block. On Slide 52 ([Gu & Dao, 2023](https://arxiv.org/abs/2312.00752); [70:25–71:54](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=4225s)):
+
+- **Text (`The Pile`, fixed `8,192` tokens vs. training FLOPs):** `Mamba` is competitive with (and tracks slightly below) `Transformer++` across the plotted FLOP scaling curve.
+- **Human Genome (`HG38`, up to `10⁶` tokens):** `Mamba 7M` and `Mamba 1.4M` improve overall out to `10⁶` tokens (with `1.4M` showing a slight bump/flattening near `10⁵`), whereas `HyenaDNA 1.4M` degrades past `10⁴–10⁵`.
+- **Audio (`YouTubeMix`, up to `10⁶` tokens):** `Mamba` outperforms `S4+FFN` with strong overall gains toward `~5×10⁵`–`10⁶` tokens (aside from a slight uptick at the final `10⁶` point).
+
+![Higher RoPE Base Slows Average Decay; Input-Dependent Delta Gives Selective Memory. Two constructed mathematical demonstrations of Lecture 20 equations. Left: equal-weight RoPE alignment (d_k=128, 512-token bin means with 10th–90th percentile bands) showing ABF (b=500,000) keeps a positive 0.19 last-bin mean at 32K vs. 0.06 Vanilla and -0.04 PI (4x). Right: scalar ZOH SSM (A=-1, B=1, C=1) illustrating single-target retention/overwrite across filler under the hand-set rule Delta=2.0 if |x_k|>=0.5 else 0.02 (at Delta=2.0, exp(-2)=13.5% old state remains, strongly updating rather than zeroing prior state).](anlp20-assets/rope-scaling-and-ssm-selectivity.png){fig-alt="Two-panel constructed mathematical demonstration titled Higher RoPE Base Slows Average Decay; Input-Dependent Delta Gives Selective Memory. Left panel plots 512-token bin means with 10th-90th percentile bands of equal-weight RoPE alignment across 0 to 32,768 tokens for d_k=128 (y-axis down to -0.23 so no band is clipped): Vanilla RoPE (b=10,000) drops near zero past 4K, 4x Position Interpolation lifts mid-range alignment before decaying, and RoPE ABF (b=500,000) sustains a 0.19 last-bin mean at 32K. Right panel simulates a scalar ZOH SSM (A=-1, B=1, C=1) over 24 steps with 3 targets and filler using hand-set rule Delta=2.0 when |x_k|>=0.5 else 0.02: fixed-Delta S4-style recurrence decays to 0.04 by step 8, while selective Delta(x_k) holds 0.75 across filler and strongly updates on Target 2."}
+
+---
+
+## Key Takeaways ([Slides 53–54](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=53); [71:46–72:34](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=4306s))
+
+- **Exact attention memory is solvable; exact attention compute stays $O(s^2)$:** Tiled online softmax (`Rabe & Staats`, `FlashAttention`) removes the $O(bs^2h)$ memory wall (`1 GB → 17 MB` peak overhead at `16K` on 1 TPUv3 head, scaling to `1M` tokens), and `Ring Attention` shards $O(bsd)$ activations across GPUs—yet TPUv3 runtime still multiplies `15.7×–16.1×` per `4×` sequence jump from `4K` to `1M` ([slides, pp. 14–21](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=14)).
+- **Long-context generalization needs long-context training plus RoPE adjustment:** On the `1K–128K` retrieval grid, Together AI's `32K` checkpoint scored `27.9%` whereas Fu et al.'s `80K`-trained checkpoint (using domain-preserving upsampling and an adjusted RoPE base) scored `88.0%` ([slides, pp. 24–27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=24)).
+- **Aggregation remains harder than single-needle retrieval:** On `OOLONG`, frontier benchmark scores drop steeply as context expands to `256K–512K` when models must aggregate scattered facts ([slides, pp. 9–10](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=9); [14:26–14:59](https://www.youtube.com/watch?v=2uwKjBA8rX8&t=866s)).
+- **Selectivity turns linear-time SSMs into competitive general sequence models:** Time-invariant `S4` combines $O(L \log L)$ FFT convolution training with $O(1)$-in-$L$ recurrent inference; `S6` adds input-dependent $(B, C, \Delta)$ trained via $O(L)$ parallel associative scan inside Mamba's gated block, extending smoothly to `~10⁶`-token genome and audio sequences ([slides, pp. 38–54](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf#page=38)).
+
+## Primary Sources
+
+- **Lecture slides:** Sean Welleck (with slides from Graham Neubig), *CS11-711 Advanced NLP (Fall 2025) — Lecture 20: Long-Context Models* ([PDF, 55 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-20-longcontext.pdf))
+- **Lecture recording:** [CMU Advanced NLP Fall 2025 (20): Long Sequence Models (YouTube, `73m14s`)](https://www.youtube.com/watch?v=2uwKjBA8rX8)
+- **Main readings:** Rabe & Staats (2021), [*Self-attention Does Not Need $O(n^2)$ Memory*](https://arxiv.org/abs/2112.05682); Gu & Dao (2023), [*Mamba: Linear-Time Sequence Modeling with Selective State Spaces*](https://arxiv.org/abs/2312.00752)
+- **Additional references cited in lecture:** Dao et al. (2022), [*FlashAttention*](https://arxiv.org/abs/2205.14135); Liu et al. (2023), [*Ring Attention*](https://arxiv.org/abs/2310.01889); Fu et al. (2024), [*Data Engineering for Scaling Language Models to 128K Context*](https://arxiv.org/abs/2402.10171); Gu et al. (2021), [*S4*](https://arxiv.org/abs/2111.00396); Bertsch et al. (2025), [*OOLONG*](https://arxiv.org/abs/2511.02817)

@@ -1,0 +1,238 @@
+{
+  "lecture": "CMU CS11-711 Advanced NLP (Fall 2025) \u2014 Lecture 20: Long Sequence Models",
+  "version": "v1 r2",
+  "figures": [
+    {
+      "png": "long-sequence-architectures-and-tradeoffs.png",
+      "svg": "long-sequence-architectures-and-tradeoffs.svg",
+      "generator": "explicit SVG + Chrome headless raster (1600x900)",
+      "role": "lead_cover",
+      "sources": [
+        "Author synthesis of Lecture 20 Slides 12-27, 38-54",
+        "Single-head TPUv3 overhead (Rabe & Staats 2021, Table 2, Slide 18) separated from A100 SRAM/HBM hierarchy (FlashAttention, Dao et al. 2022, Slides 14 & 19)",
+        "Two-checkpoint retrieval comparison (Fu et al. 2024, Slide 25); S4 & Mamba S6 algorithms (Slides 46, 49, 51)"
+      ]
+    },
+    {
+      "png": "online-attention-memory-and-time.png",
+      "svg": "online-attention-memory-and-time.svg",
+      "generator": "matplotlib 200dpi (8x4.5 in) -> opaque RGB 1600x900 PNG",
+      "role": "rabe_staats_tpu_benchmarks",
+      "sources": [
+        "Published single-head TPUv3 inference benchmarks transcribed verbatim from Rabe & Staats (2021) Table 2 (Slide 18)",
+        "Categorical OOM strip separates unmeasured failures from numeric base-10 log memory axis"
+      ]
+    },
+    {
+      "png": "rope-scaling-and-ssm-selectivity.png",
+      "svg": "rope-scaling-and-ssm-selectivity.svg",
+      "generator": "matplotlib 200dpi (8x4.5 in) -> opaque RGB 1600x900 PNG",
+      "role": "constructed_rope_and_ssm_demo",
+      "sources": [
+        "Constructed equal-weight RoPE alignment demo (Slides 26-27 equations, d_k=128, 512-token bins, 10th-90th percentile bands)",
+        "Constructed scalar ZOH SSM retention/overwrite demo (Slides 41 & 49 equations, A=-1, B=1, C=1, hand-set rule Delta=2.0 if |x_k|>=0.5 else 0.02)"
+      ]
+    }
+  ],
+  "verified_math": {
+    "online_softmax_max_abs_err": 3.3306690738754696e-16,
+    "rabe_staats_table2": {
+      "n_exponents": [
+        8,
+        10,
+        12,
+        14,
+        16,
+        18,
+        20
+      ],
+      "n_values": [
+        256,
+        1024,
+        4096,
+        16384,
+        65536,
+        262144,
+        1048576
+      ],
+      "n_labels": [
+        "2\u2078\n(256)",
+        "2\u00b9\u2070\n(1K)",
+        "2\u00b9\u00b2\n(4K)",
+        "2\u00b9\u2074\n(16K)",
+        "2\u00b9\u2076\n(64K)",
+        "2\u00b9\u2078\n(256K)",
+        "2\u00b2\u2070\n(1M)"
+      ],
+      "io_mb": [
+        0.16,
+        0.64,
+        2.5,
+        10.0,
+        40.0,
+        160.0,
+        640.0
+      ],
+      "std_mb": [
+        0.27,
+        4.0,
+        64.0,
+        1000.0,
+        null,
+        null,
+        null
+      ],
+      "mem_eff_mb": [
+        0.27,
+        4.0,
+        16.0,
+        17.0,
+        21.0,
+        64.0,
+        256.0
+      ],
+      "time_ms": [
+        0.06,
+        0.11,
+        0.7,
+        11.3,
+        177.0,
+        2820.0,
+        45200.0
+      ],
+      "ratio_16k_decimal_gb": 58.82,
+      "ratio_16k_binary_gib": 60.24,
+      "quad_ratios_from_4k": [
+        16.14,
+        15.66,
+        15.93,
+        16.03
+      ],
+      "early_ratios_256_to_4k": [
+        1.83,
+        6.36
+      ]
+    },
+    "ssm_rec_vs_conv_max_abs_err": 5.551115123125783e-17,
+    "rope_demo": {
+      "dk": 128,
+      "bin_width_tokens": 512,
+      "num_bins": 64,
+      "at_32k_bin_mean_vanilla": 0.0553,
+      "at_32k_bin_mean_pi_4x": -0.0413,
+      "at_32k_bin_mean_abf_500k": 0.1891,
+      "min_p10_vanilla": -0.1919
+    },
+    "ssm_selectivity_demo": {
+      "T": 24,
+      "rule": "Delta=2.0 if |x_k|>=0.5 else 0.02 (A=-1, B=1, C=1); at Delta=2.0, exp(-2)=13.5% old state remains",
+      "steps": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "x_sig": [
+        0.0,
+        1.0,
+        0.05,
+        -0.08,
+        0.06,
+        -0.05,
+        0.04,
+        -0.06,
+        0.05,
+        -1.0,
+        0.07,
+        -0.05,
+        0.06,
+        -0.07,
+        0.04,
+        -0.05,
+        0.06,
+        0.85,
+        -0.06,
+        0.05,
+        -0.04,
+        0.06,
+        -0.05,
+        0.04
+      ],
+      "h_lti": [
+        0.0,
+        0.2212,
+        0.1833,
+        0.1251,
+        0.1107,
+        0.0751,
+        0.0674,
+        0.0392,
+        0.0416,
+        -0.1888,
+        -0.1316,
+        -0.1135,
+        -0.0751,
+        -0.074,
+        -0.0488,
+        -0.0491,
+        -0.0249,
+        0.1686,
+        0.118,
+        0.103,
+        0.0714,
+        0.0688,
+        0.0426,
+        0.042
+      ],
+      "h_sel": [
+        0.0,
+        0.8647,
+        0.8485,
+        0.8301,
+        0.8149,
+        0.7978,
+        0.7828,
+        0.7661,
+        0.7519,
+        -0.7629,
+        -0.7464,
+        -0.7326,
+        -0.7169,
+        -0.7041,
+        -0.6894,
+        -0.6767,
+        -0.6621,
+        0.6454,
+        0.6314,
+        0.6199,
+        0.6068,
+        0.596,
+        0.5832,
+        0.5724
+      ],
+      "lti_after_gap_step8": 0.0416,
+      "sel_after_gap_step8": 0.7519,
+      "sel_after_target2_step9": -0.7629
+    }
+  }
+}
