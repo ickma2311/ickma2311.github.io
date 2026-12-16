@@ -1,0 +1,145 @@
+---
+title: "Test-Time Compute Scales Three Ways—Sample, Refine, or Think Longer"
+subtitle: "CMU Advanced NLP · Lecture 22: Advanced Inference Strategies"
+author: "Chao Ma"
+date: "2026-12-16"
+categories: [NLP, Test-Time Compute, Best-of-N, Self-Consistency, Reasoning Models, DeepSeek-R1, L1]
+description: "How test-time compute scales language model accuracy through parallel aggregation (Best-of-N, Majority Voting, Weighted Voting, and Wu et al. Theorem 2), sequential refinement (extrinsic vs. noisy intrinsic feedback), inference scaling laws, and length-controlled long chain-of-thought reasoning models."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+execute:
+  enabled: false
+image: anlp22-assets/test-time-scaling-taxonomy.png
+resources:
+  - anlp22-assets/create_figures.py
+  - anlp22-assets/manifest.json
+---
+
+<iframe width="100%" height="500" src="https://www.youtube.com/embed/VZ0Ziax674Y" title="CMU Advanced NLP Fall 2025 (22): Test-Time Scaling Strategies" frameborder="0" allowfullscreen></iframe>
+
+Pretraining and post-training are no longer the only levers for capability: spending extra **test-time compute** during inference defines a third scaling axis ([slides, pp. 2–11](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=2)). Sean Welleck's Lecture 22 (Class #26 on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), November 20, 2025; [slides PDF, 74 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf); [Fall 2025 recording on YouTube](https://www.youtube.com/watch?v=VZ0Ziax674Y), `79m43s`) splits test-time scaling into two families—**generating multiple times** (parallel sampling, refinement, and inference scaling laws) and **generating longer outputs** (long chain-of-thought RL and length control)—summarized on [slide, p. 73](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=73) ([79:13–79:37](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=4753s)).
+
+![Test-Time Compute: Sample, Refine, or Think Longer. Three panels contrast parallel aggregation (Best-of-N vs. Majority and Weighted Voting), sequential refinement (extrinsic verifiers vs. noisy intrinsic self-critique), and long-CoT RL with s1 budget forcing and L1 length control.](anlp22-assets/test-time-scaling-taxonomy.png){fig-alt="Three-panel diagram titled Test-Time Compute: Sample, Refine, or Think Longer. Panel 1 Sample Many shows Weighted Voting exceeding Best-of-N on MATH500 (Sun et al. N=1024: 52.45% vs 46.53% Majority and 46.31% Best-of-N), Lightman et al. PRM 78.2% vs ORM 72.4% at N=1860, and Cobbe et al. reward hacking peaking near 39.6% at N=400 before dropping to 37.2% by N=3,200. Panel 2 Refine Sequentially diagrams the draft-check-revise loop, contrasting extrinsic wins (MBPP Self-Debugging 72.2% to 75.6% with unit tests plus explanation; AlphaVerus ~27% to ~33%) against noisy intrinsic critique on GSM8K GPT-3.5 (-1.2 pts net across 2 rounds: 8.8% Correct to Wrong vs 7.6% Fixed). Panel 3 Think Longer covers long-CoT RL search, DeepSeek-R1-Zero AIME 2024 scaling (77.9% pass@1 to 86.7% Cons@16), s1 budget forcing, and L1 RL length control across 512 to 3,600 requested tokens."}
+
+---
+
+## 1. Parallel Meta-Generation: Best-of-N, Voting, and Weighted Voting
+
+Standard decoding calls a generator $G(\cdot \mid x)$ once; **meta-generation algorithms** draw multiple candidates $y^{(1)}, \dots, y^{(N)} \overset{\text{iid}}{\sim} G(\cdot \mid x)$ and aggregate them via $\hat{y} = h(y^{(1)}, \dots, y^{(N)})$ ([Welleck et al., 2024](https://arxiv.org/abs/2406.16838); [slides, pp. 13–15](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=13)). Let $a(y^{(i)})$ denote the final extracted answer from candidate trace $y^{(i)}$.
+
+### Best-of-N and Verifier Quality
+
+**Best-of-N** selects the single candidate with the highest reward-model (verifier) score $v(y) \in \mathbb{R}$, approximating the maximum true reward over the generator's support ([slides, pp. 16–27](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=16); [14:42–36:10](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=882s)):
+
+$$
+\text{Best-of-}N = \arg\max_{y \in \{y^{(1)}, \dots, y^{(N)}\}} v(y) \;\approx\; \arg\max_{y \in \operatorname{supp}(G(\cdot\mid x))} v(y) \;\approx\; \arg\max_{y \in \operatorname{supp}(G(\cdot\mid x))} R(y).
+$$
+
+- **Oracle verifier ceiling ([Brown et al., 2024](https://arxiv.org/abs/2407.21787); [slides, pp. 18–19](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=18); [16:18](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=978s)):** With a perfect oracle on `MATH`, coverage (`At least 1 correct`) climbs dramatically as $N$ grows from `1` to `10⁴`—approaching `~0.98` for `Llama-3-70B-Instruct`, `Llama-3-8B-Instruct`, and `Gemma-7B`—and real perfect verifiers exist in formal theorem proving (`Draft, Sketch, and Prove`, Jiang et al., 2023 on `MiniF2F` out of `488` problems).
+- **Over-optimization / reward hacking ([Cobbe et al., 2021](https://arxiv.org/abs/2110.14168); [slides, pp. 27–28](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=27); [35:27–36:04](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=2127s)):** Because a learned verifier $v(y)$ only approximates $R(y)$, maximizing $v$ over too many samples exploits false positives. On Slide 28, GSM8K solve rate rises from `~34.7%` at `N=25` to a peak near **`~39.6%` at `N=400`**, then **drops to `~37.2%` by `N=3,200`**.
+- **Stronger verifiers ([slides, pp. 29–34](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=29); [37:19](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=2239s)):**
+  - **Process Reward Models (`PRM`, Lightman et al., 2023, Slide 31):** Scoring intermediate steps instead of only final outcomes lifts `MATH` Best-of-`1860` solve rate to **`78.2%`** (`PRM`) vs. **`72.4%`** (`ORM`) and **`69.6%`** (`Majority Voting`).
+  - **Generative / CoT Reward Models (`GenRM-CoT`, Zhang et al., 2025, Slides 32–34):** Letting the verifier itself generate chain-of-thought rationales—and scaling evaluation compute via `MajVote@K` across `K = 1..32` rationales on GSM8K Best-of-`16` (`Gemma-2B/7B/9B`)—dips slightly below greedy `GenRM-CoT` at `K=1` across all three sizes, then outperforms greedy `GenRM-CoT` for `K ≥ 2` and beats `LLM-as-a-Judge` at every `K`.
+
+### Voting (`Self-Consistency`) and Weighted Voting
+
+When distinct reasoning traces map to an equivalence class of final answers $a(y^{(i)})$, **Majority Voting** requires no verifier, while **Weighted Voting** weights each vote by $v(y^{(i)})$ ([slides, pp. 35–42](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=35); [44:32–50:47](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=2672s)):
+
+$$
+\hat{a}_{\text{vote}} = \arg\max_a \sum_{i=1}^{N} \mathbf{1}\!\big[a(y^{(i)}) = a\big], \qquad
+\hat{a}_{\text{w-vote}} = \arg\max_a \sum_{i=1}^{N} v\!\big(y^{(i)}\big)\, \mathbf{1}\!\big[a(y^{(i)}) = a\big].
+$$
+
+- **Beats log-likelihood scoring (`Minerva 62B` on `MATH`, Slide 38):** Greedy `pass1 T=0.0` gets **`26.5%`**, sampling `pass1 T=0.6` gets **`21.8%`**, `Log-likelihood 1@k` gets **`23.8%`**, and **`Majority Voting 1@k`** jumps to **`42.0%`**.
+- **Stacks on long-CoT RL models (`DeepSeek-R1-Zero` on `AIME 2024`, Slide 39; [49:10](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=2950s)):** Even on `DeepSeek-R1-Zero`, `Cons@16` (`voting@16`) lifts AIME 2024 accuracy cleanly above `pass@1` across training (reaching **`86.7%`** `Cons@16` vs. `77.9%` `pass@1` at `10,400` steps).
+- **Weighted Voting beats both unweighted Voting and Best-of-N (`Sun et al., 2024`, [arXiv:2403.09472](https://arxiv.org/abs/2403.09472), Fig. 4 / Slide 42; `Zhang et al., 2025`, Slide 41):** On `MATH500` with a `34B` generator and `34B` outcome-and-process reward model (Slide 42), `Weighted Voting` climbs from `23.26%` (`N=1`) to **`52.45%`** (`N=1024`), outperforming `Majority Voting` (`46.53%`, `+5.92` pts) and `Best-of-N` (`46.31%`, `+6.14` pts, peaking at `46.37%` at `N=512`). Similarly, on Slide 41 (`Zhang et al., 2025`), `SC + GenRM-CoT` matches `SC + Disc RM` (`N=32`) with **`2.5×`** fewer samples.
+
+![Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left: central estimates from Sun et al. (2024, arXiv:2403.09472 Fig. 4; Slide 42) for a 34B generator + 34B verifier on MATH500 across N=1 to 1024 on a base-2 log axis (omitting the paper's variability bands). Right: verbatim GSM8K GPT-3.5 two-round intrinsic self-correction shares from Huang et al. (2024; Slide 58) on a zero-baseline bar chart summing to 100.0%.](anlp22-assets/parallel-aggregation-and-self-correction.png){fig-alt="Two-panel published benchmark chart titled Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left panel plots central estimates from Sun et al. 2024 Figure 4 (34B generator plus 34B verifier on MATH500) on a base-2 log x-axis from N=1 to 1024: Weighted Voting rises from 23.26% to 52.45%, Majority Voting plateaus at 46.53%, and Best-of-N peaks at 46.37% at N=512 before edging to 46.31% at N=1024. Right panel plots Huang et al. 2024 GSM8K GPT-3.5 two-round intrinsic self-correction shares on a zero-baseline bar chart summing to 100.0%: 74.7% No Change, 8.8% Correct to Incorrect, 7.6% Incorrect to Correct, and 8.9% Incorrect to Incorrect (changed to a different wrong answer), giving a net -1.2 percentage point drop."}
+
+### What Voting Actually Computes: Wu et al. Theorem 2 ([Slides 43–46](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=43); [51:15–53:13](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=3075s))
+
+When i.i.d. candidates $(z^{(i)}, a^{(i)}) \sim g(\cdot \mid x)$ pair a reasoning chain $z$ with a final answer $a$ under an integrable verifier score $v(x, z, a)$, normalized weighted voting $\frac{1}{N}\sum_{i=1}^N v(x, z^{(i)}, a^{(i)})\mathbf{1}[a^{(i)}=a]$ **marginalizes out** $z$. Assuming each test example $x_i$ has a unique population maximizer $\arg\max_a \sum_z v(x_i, z, a)g(z, a \mid x_i)$ (so ties do not prevent convergence), the law of large numbers implies that as $N \to \infty$ over $M$ test examples $(x_i, a_i^*)$:
+
+$$
+\lim_{N \to \infty} \text{Acc}_{\text{w-vote}}(N) \;=\; \frac{1}{M} \sum_{i=1}^{M} \mathbf{1}\!\left[a_i^* = \arg\max_a \sum_z v(x_i, z, a)\, g(z, a \mid x_i)\right]
+$$
+
+(with unweighted voting as the special case $v \equiv 1$). Three practical consequences follow ([slides, pp. 44–46](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=44)):
+
+1. **When weighted voting beats unweighted voting:** On a single problem, weighting wins when the **ranking of answers** under $\sum_z v \cdot g$ places $a_i^*$ above all wrong answers even if $g$ alone did not (weighting can *reduce* the absolute mass on $a_i^*$, as long as it suppresses leading wrong answers more strongly). Across a dataset, weighted voting improves accuracy when it gains more correct winners than it loses.
+2. **Finite asymptotic ceiling:** Accuracy does *not* climb indefinitely with $N$—it saturates at the Theorem 2 limit (matching Majority Voting's `~46.5%` plateau past `N=256` on Slide 42).
+3. **Breaking the ceiling:** Further gains require improving either the reward model $v$ or the generator distribution $g$.
+
+---
+
+## 2. Sequential Refinement: Why Feedback Noise Matters
+
+Instead of independent parallel draws, **sequential refinement** feeds each attempt—optionally paired with feedback $F(y^{(i)})$—back into the generator ([slides, pp. 48–50](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=48); [53:32–55:52](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=3212s)):
+
+$$
+y^{(i+1)} \sim g\!\big(x,\, y^{(i)},\, F(y^{(i)})\big).
+$$
+
+- **Extrinsic feedback (new external information enters the loop, [slides, pp. 51–55](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=51)):** Works well when feedback is accurate, specific, and localizes errors:
+  - **Unit tests (`Self-Debugging`, [Chen et al., 2023](https://arxiv.org/abs/2304.05128), Table 1(b) / Slide 52):** On **`MBPP`** code generation (`<= 10` refinement turns; note Slide 52 shows a C++-to-Python prompt illustration beside the `MBPP` results table), `Codex (n=10)` scores `72.2%`, `Simple` feedback `73.6%`, `Unit Tests (UT)` **`75.2%`**, and `UT + Explanation` **`75.6%`**.
+  - **Formal program verifiers (`AlphaVerus`, Aggarwal et al., 2024, Slides 53–54):** On `HumanEval-Verus`, pure parallel sampling plateaus near `~0.27` from `128` to `512` generations; switching to verifier-guided refinement after `256` breaks the plateau and reaches **`~0.33`**.
+- **Intrinsic feedback (self-critique with no external signal, [slides, pp. 56–58](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=56)):** Can help on easily checkable surface constraints (e.g., counting `9` vs. `10` citations), but degrades math accuracy in [Huang et al. (2024)](https://arxiv.org/abs/2310.01798) (Slide 58): after **two rounds** on `GSM8K` with `GPT-3.5`, `74.7%` of answers do not change (including both unchanged right and unchanged wrong answers), `8.9%` change from one wrong answer to a *different* wrong answer, and **`8.8%` flip Correct → Incorrect vs. only `7.6%` Incorrect → Correct** (`-1.2` pts net).
+
+### Mathematical Intuition: The `"TAYLORSWIFT"` Toy Model ([Slide 59](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=59); [63:12–65:09](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=3792s))
+
+Slide 59 (NeurIPS 2024 LLM Inference Tutorial) illustrates how feedback noise limits refinement using a unigram generator tasked with producing the `11`-character string `"TAYLORSWIFT"`, with per-position feedback flagging incorrect letters (possibly with noise). In our constructed reproduction below, we specify a uniform distribution over $|V|=26$ letters and independent symmetric bit-flip feedback noise $p$ (recording current-sequence accuracy for refinement and running best over independent draws for Best-of-N).
+
+Under this construction, each position forms a 2-state Markov chain: a **correct** letter is falsely flagged and replaced by a wrong letter with probability $p \cdot \frac{|V|-1}{|V|} = \frac{25}{26}p$, while a **wrong** letter is flagged and fixed with probability $(1-p) \cdot \frac{1}{|V|} = \frac{1-p}{26}$. Conditional on resampling, there are `25` wrong letters vs. `1` right letter (`25:1`), so the full-step break-to-fix transition ratio is $\frac{25p}{1-p}$ (`0.253` at $p=0.01$). Balancing transition flows yields the closed-form stationary expected correct count:
+
+$$
+\mathbb{E}[\text{correct}] \;=\; L \cdot \frac{(1-p)/|V|}{(1-p)/|V| + (|V|-1)p/|V|} \;=\; \frac{L(1-p)}{1 + (|V|-2)p} \;=\; \frac{11(1-p)}{1 + 24p}.
+$$
+
+Even **`p = 0.01` (`1%` noise)** cuts the stationary mean by **`20.2%`** (`11.00 → 8.78` exact; `8.82` in `200`-trial Monte Carlo, still well above `300`-draw Best-of-N's `3.04`, though unlimited Best-of-N draws with an oracle scorer eventually reach `11`), while `p = 0.40` collapses to `0.62` (`0.66` MC). While this toy chain does not prove the exact failure mechanism inside GPT-3.5, it makes concrete why noisy feedback caps or reverses sequential refinement.
+
+![Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Two constructed mathematical demonstrations (seed=2026). Left: 3-answer Theorem 2 + reward-hacking demo (2,000 trials) where Majority Voting falls to 0.55% (limit 0%), Best-of-N peaks at 89.4% (N=8) then collapses to 0.6% from a 1% overall v=0.99 spike, and Weighted Voting reaches 99.65% at N=512 (limit 100%). Right: constructed unigram refinement model (L=11, uniform |V|=26, 200 trials, empirical 10th-90th percentile bands) tracking current-sequence accuracy for refinement and running best for Best-of-N, matching the exact Markov steady state 11(1-p)/(1+24p).](anlp22-assets/theorem2-marginalization-and-refinement-noise.png){fig-alt="Two-panel constructed mathematical demonstration titled Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Left panel simulates a 3-answer problem across N=1 to 512 (2,000 trials, seed=2026): Majority Voting falls from 34.8% to 0.55% (limit 0%) because a trap answer has higher generator probability (0.45 vs 0.35); Best-of-N peaks at 89.4% at N=8 then reward-hacks to 0.6% by N=512 from a 1% overall v=0.99 false-positive spike; Weighted Voting reaches 99.65% at N=512 (limit 100%, dipping slightly from 56.9% at N=2 to 55.3% at N=4) because expected clipped v*g favors the correct answer (0.2729 vs 0.2070). Right panel simulates the 11-character uniform unigram refinement model over 300 generations (200 trials, 10th-90th percentile bands): current-sequence noise-free refinement reaches 11.00, 1% noise caps at 8.82 (exact Markov 8.78), 300-draw Best-of-N running best reaches 3.04, and 40% noise collapses to 0.66."}
+
+---
+
+## 3. Inference Scaling Laws: Smaller Model + More Samples vs. Larger Model
+
+Total inference compute depends on both **model size** and **generated tokens** ([Wu et al., 2024](https://arxiv.org/abs/2408.00724); [slides, pp. 61–64](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=61); [67:32–70:47](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=4052s)). On Slide 64 (`GSM8K` test error vs. inference FLOPs per question for weighted voting across `410M`, `1.4B`, `2.8B`, `6.9B`, and `12B` Pythia-family models), three marked compute-optimal regimes illustrate the trade-off:
+
+- At the low marked budget (`~10 × 10¹¹` FLOPs/question), **`410M`** is compute-optimal.
+- At the intermediate marked budget (`~140 × 10¹¹` FLOPs/question), sampling more solutions with **`2.8B`** beats calling `6.9B` or `12B` fewer times.
+- At the high marked budget (`~2048 × 10¹¹` FLOPs/question), **`12B`** achieves the lowest error.
+
+---
+
+## 4. Generating Longer Outputs: Long CoT Reasoning & Length Control
+
+Instead of hand-coding external search or refinement loops, **reasoning models** train a single policy $p_\theta(y, z \mid x)$ to generate an extended internal thought $z$ before final output $y$, effectively learning search inside one trace ([slides, pp. 66–69](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=66); [72:52–76:06](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=4372s)):
+
+- **RL-emergent search (`DeepSeek-R1-Zero`, [DeepSeek-AI, 2025](https://arxiv.org/abs/2501.12948), Slides 67–69):** Over `10,400` RL steps with verifiable final rewards, average response length on **training prompts** rises from visually `~500` to `~14,000` **tokens** (note the rollout length cap was also raised around step `8,200`), alongside **AIME 2024** accuracy reaching `77.9%` `pass@1` and `86.7%` `Cons@16`. Slide 69 (Weihua Du) catalogs six recurring trace patterns: *uncertainty* (`"Wait..."`), *branching/backtracking/retrying*, *verification*, *key points*, *clarification*, and *synthesis*.
+- **Test-time budget forcing (`s1`, [Muennighoff et al., 2025](https://arxiv.org/abs/2501.19393); Slide 70; [77:12–77:35](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=4632s)):** Enforces a test-time token budget without retraining by replacing end-of-thought delimiters with `"Wait"` (to extend reasoning) or injecting `"Final answer"` (to stop early), scaling `s1-32B` on `MATH500`, `AIME24`, and `GPQA Diamond`.
+- **RL-trained length control (`L1`, [Aggarwal & Welleck, 2025](https://arxiv.org/abs/2503.04697); Slides 71–72; [78:07–78:45](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=4687s)):** Conditions the prompt on an explicit token budget (evaluated at requested budgets `512`, `1,024`, `2,048`, and `3,600` tokens) and optimizes an RL reward combining **correctness** with a **length-constraint penalty** (`L1-Exact` and `L1-Max`). On Slide 72 (plotting pass rate against **tokens used**), both `L1-Max` and `L1-Exact` outperform `s1` budget forcing across comparable token counts—consistent with the policy learning to pace its reasoning inside the requested budget rather than facing abrupt test-time truncation.
+
+---
+
+## Key Takeaways ([Slide 73](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=73); [79:13–79:37](https://www.youtube.com/watch?v=VZ0Ziax674Y&t=4753s))
+
+- **Aggregation depends on answer ranking under $v \cdot g$:** `Best-of-N` exploits false positives when $v$ is imperfect (`Cobbe et al.` dips past `N=400`), while unweighted `Voting` saturates at $g$'s modal answer; **`Weighted Voting`** marginalizes $v \cdot g$ (Wu et al. Theorem 2), reaching `52.45%` at `N=1024` on `MATH500` (`+6.14` pts over `Best-of-N`).
+- **Feedback noise decides sequential refinement:** Extrinsic feedback improves `MBPP` (`Self-Debugging`: `72.2%` to `75.2%` with unit tests and `75.6%` with `UT + Expl.`) and breaks `AlphaVerus`'s parallel plateau (`~27%` to `~33%`), whereas two rounds of intrinsic self-critique drop GSM8K GPT-3.5 accuracy by `-1.2` pts.
+- **Inference compute trades model size against tokens:** On GSM8K weighted voting (`Wu et al.`), calling a `2.8B` model more times beats calling `6.9B` or `12B` fewer times at the marked intermediate FLOP budget.
+- **RL-trained length control beats heuristic truncation:** Long-CoT RL internalizes search patterns (and still stacks with `Cons@16` to `86.7%` on AIME 2024), while `L1` outperforms `s1` budget forcing across comparable token usage.
+
+## Primary Sources
+
+- **Lecture slides:** Sean Welleck, *CS11-711 Advanced NLP (Fall 2025) — Lecture 22: Advanced Inference Strategies* ([PDF, 74 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf))
+- **Lecture recording:** [CMU Advanced NLP Fall 2025 (22): Test-Time Scaling Strategies (YouTube, `79m43s`)](https://www.youtube.com/watch?v=VZ0Ziax674Y)
+- **Main reading:** Welleck et al. (2024), [*From Decoding to Meta-Generation: Inference-time Algorithms for Large Language Models*](https://arxiv.org/abs/2406.16838) (Sections 4–7)
+- **Additional references cited in lecture:** Cobbe et al. (2021), [*GSM8K Verifiers*](https://arxiv.org/abs/2110.14168); Chen et al. (2023), [*Teaching Large Language Models to Self-Debug*](https://arxiv.org/abs/2304.05128); Lightman et al. (2023), [*Let's Verify Step by Step*](https://arxiv.org/abs/2305.20050); Sun et al. (2024), [*Easy-to-Hard Generalization: Scalable Alignment Beyond Human Supervision*](https://arxiv.org/abs/2403.09472); Wu et al. (2024), [*Inference Scaling Laws*](https://arxiv.org/abs/2408.00724); Huang et al. (2024), [*LLMs Cannot Self-Correct Reasoning Yet*](https://arxiv.org/abs/2310.01798); DeepSeek-AI (2025), [*DeepSeek-R1*](https://arxiv.org/abs/2501.12948); Muennighoff et al. (2025), [*s1: Simple Test-Time Scaling*](https://arxiv.org/abs/2501.19393); Aggarwal & Welleck (2025), [*L1: Controlling How Long A Reasoning Model Thinks With RL*](https://arxiv.org/abs/2503.04697)

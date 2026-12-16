@@ -1,0 +1,2607 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.8.24">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Chao Ma">
+<meta name="dcterms.date" content="2026-12-16">
+<meta name="description" content="How test-time compute scales language model accuracy through parallel aggregation (Best-of-N, Majority Voting, Weighted Voting, and Wu et al.&nbsp;Theorem 2), sequential refinement (extrinsic vs.&nbsp;noisy intrinsic feedback), inference scaling laws, and length-controlled long chain-of-thought reasoning models.">
+
+<title>Test-Time Compute Scales Three Ways—Sample, Refine, or Think Longer – ∇ ickma.dev</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/axe/axe-check.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dc55a5b9e770e841cd82e46aadbfb9b0.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-5b4ad623e5705c0698d39aec6f10cf02.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script src="../../site_libs/quarto-contrib/glightbox/glightbox.min.js"></script>
+<link href="../../site_libs/quarto-contrib/glightbox/glightbox.min.css" rel="stylesheet">
+<link href="../../site_libs/quarto-contrib/glightbox/lightbox.css" rel="stylesheet">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script async="" src="https://www.googletagmanager.com/gtag/js?id=G-PK5N5KWZBF"></script>
+
+<script type="text/javascript">
+
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-PK5N5KWZBF', { 'anonymize_ip': true});
+</script>
+<style>
+.math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+main p, main li { overflow-wrap:anywhere; }
+</style>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../styles.css">
+</head>
+
+<body class="nav-fixed quarto-light">
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../index.html" class="navbar-brand navbar-brand-logo">
+    </a>
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">∇ ickma.dev</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../index.html"> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-chaolab" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">ChaoLab</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-chaolab">    
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html#research-notes">
+ <span class="dropdown-text">Research Notes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html#reproductions">
+ <span class="dropdown-text">Reproductions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ChaoLab/index.html#field-notes">
+ <span class="dropdown-text">Field Notes</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-deep-learning" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Deep Learning</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-deep-learning">    
+        <li class="dropdown-header">Deep Learning in the Life Sciences</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/neuroscience-vision-and-recurrent-memories.html">
+ <span class="dropdown-text">Lecture 24: Vision and Recurrent Neural Memory</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/ehr-disease-progression-modeling.html">
+ <span class="dropdown-text">Lecture 23: EHRs and Disease Progression</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/image-registration-and-pathology-detection.html">
+ <span class="dropdown-text">Lecture 22: Image Registration and Pathology Detection</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/image-based-cell-phenotyping.html">
+ <span class="dropdown-text">Lecture 21: Image-Based Cell Phenotyping</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/imaging-in-healthcare.html">
+ <span class="dropdown-text">Lecture 20: Imaging in Healthcare</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/protein-predictions-and-geometry.html">
+ <span class="dropdown-text">Lecture 17: Protein Folding</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/molecular-models-drug-discovery.html">
+ <span class="dropdown-text">Lecture 16: Drug Discovery</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/graph-structure-message-passing.html">
+ <span class="dropdown-text">Lecture 15: Graph Analysis and GNNs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/biobank-heritability-and-prediction.html">
+ <span class="dropdown-text">Lecture 14: Systems Genetics and Biobanks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/eqtl-association-causal-evidence.html">
+ <span class="dropdown-text">Lecture 13: eQTLs and Causal Evidence</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/gwas-variants-and-mechanisms.html">
+ <span class="dropdown-text">Lecture 12: GWAS and Disease Circuitry</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/dimensionality-reduction-integration.html">
+ <span class="dropdown-text">Lecture 11: Dimensionality Reduction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/single-cell-counts-and-claims.html">
+ <span class="dropdown-text">Lecture 10: Single-Cell Genomics</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/gene-expression-and-splicing.html">
+ <span class="dropdown-text">Lecture 9: Gene Expression and Splicing</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/sequence-labels-to-contact-maps.html">
+ <span class="dropdown-text">Lecture 8: Sequence Labels to Contact Maps</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/Biology/regulatory-genomics.html">
+ <span class="dropdown-text">Lecture 7: Regulatory Genomics</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Stanford CS336: Language Modeling from Scratch</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture01-overview-tokenization.html">
+ <span class="dropdown-text">Lecture 1: Overview and Tokenization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture17-multimodality.html">
+ <span class="dropdown-text">Lecture 17: Multimodality</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture16-rlvr.html">
+ <span class="dropdown-text">Lecture 16: RLVR</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture15-sft-rlhf.html">
+ <span class="dropdown-text">Lecture 15: SFT and RLHF</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture14-data-filtering-mixing.html">
+ <span class="dropdown-text">Lecture 14: Data Processing</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture13-data-sources.html">
+ <span class="dropdown-text">Lecture 13: Data Sources</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture12-evaluation.html">
+ <span class="dropdown-text">Lecture 12: Evaluation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture11-scaling-laws-ii.html">
+ <span class="dropdown-text">Lecture 11: Scaling Laws II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture10-inference.html">
+ <span class="dropdown-text">Lecture 10: Inference</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture09-scaling-laws-i.html">
+ <span class="dropdown-text">Lecture 9: Scaling Laws I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture08-parallelism-ii.html">
+ <span class="dropdown-text">Lecture 8: Parallelism II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture07-parallelism-i.html">
+ <span class="dropdown-text">Lecture 7: Parallelism</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture06-kernels-triton.html">
+ <span class="dropdown-text">Lecture 6: Kernels and Triton</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture05-gpus-tpus.html">
+ <span class="dropdown-text">Lecture 5: GPUs, TPUs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture04-attention-alternatives-moe.html">
+ <span class="dropdown-text">Lecture 4: Attention Alternatives and MoE</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture03-architectures-hyperparameters.html">
+ <span class="dropdown-text">Lecture 3: Architectures and Hyperparameters</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/CS336/lecture02-pytorch-resource-accounting.html">
+ <span class="dropdown-text">Lecture 2: PyTorch and Resource Accounting</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Advanced Large Language Model Agents</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/safe-and-secure-agentic-ai.html">
+ <span class="dropdown-text">Lecture 12: Safe and Secure Agentic AI</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/abstraction-and-discovery.html">
+ <span class="dropdown-text">Lecture 11: Abstraction and Discovery</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/advanced-topics-theorem-proving.html">
+ <span class="dropdown-text">Lecture 10: Advanced Topics in Theorem Proving</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/language-models-autoformalization-theorem-proving.html">
+ <span class="dropdown-text">Autoformalization and Theorem Proving</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/alphaproof-reinforcement-learning-formal-mathematics.html">
+ <span class="dropdown-text">AlphaProof: RL and Formal Mathematics</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/multimodal-agents-perception-to-action.html">
+ <span class="dropdown-text">Multimodal Agents: From Perception to Action</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/multimodal-autonomous-ai-agents.html">
+ <span class="dropdown-text">Multimodal Autonomous AI Agents</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/coding-agents-vulnerability-detection.html">
+ <span class="dropdown-text">Coding Agents and AI for Vulnerability Detection</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/open-training-recipes-llm-reasoning.html">
+ <span class="dropdown-text">Open Training Recipes: LLM Reasoning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/reasoning-memory-planning-language-agents.html">
+ <span class="dropdown-text">Reasoning, Memory, and Planning of Language Agents</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/learning-to-self-improve-and-reason-with-llms.html">
+ <span class="dropdown-text">Learning to Self-Improve and Reason with LLMs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/LLM-Agents/inference-time-techniques-for-llm-reasoning.html">
+ <span class="dropdown-text">Inference-Time Techniques for LLM Reasoning</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">CMU 10-414/714 Deep Learning Systems</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-23-model-deployment.html">
+ <span class="dropdown-text">CMU DLSys Lecture 23: Model Deployment</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-22-customizing-pretrained-models.html">
+ <span class="dropdown-text">CMU DLSys Lecture 22: Customizing Pretrained Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-21-gan-implementation.html">
+ <span class="dropdown-text">CMU DLSys Lecture 21: GAN Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-20-generative-models.html">
+ <span class="dropdown-text">CMU DLSys Lecture 20: Generative Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-19-training-large-models.html">
+ <span class="dropdown-text">Lecture 19: Training Large Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-18-transformer-implementation.html">
+ <span class="dropdown-text">Lecture 18: Transformer Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-17-transformers-attention.html">
+ <span class="dropdown-text">Lecture 17: Transformers and Attention</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-16-sequence-model-implementation.html">
+ <span class="dropdown-text">Lecture 16: Sequence Modeling Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-15-sequence-modeling-rnns.html">
+ <span class="dropdown-text">Lecture 15: Sequence Modeling and RNNs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-14-convolution-implementation.html">
+ <span class="dropdown-text">Lecture 14: Convolutional Network Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-13-hardware-acceleration-implementation.html">
+ <span class="dropdown-text">Lecture 13: Hardware Acceleration Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-12-gpu-acceleration.html">
+ <span class="dropdown-text">Lecture 12: GPU Acceleration</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-11-convolutional-networks.html">
+ <span class="dropdown-text">Lecture 11: Convolutional Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-10-hardware-acceleration.html">
+ <span class="dropdown-text">Lecture 10: Hardware Acceleration</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-9-neural-network-library-implementation.html">
+ <span class="dropdown-text">Lecture 9: Neural Network Library Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-8-normalization-dropout.html">
+ <span class="dropdown-text">Lecture 8: Normalization, Dropout, and Model State</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-7-neural-network-library-abstractions.html">
+ <span class="dropdown-text">Lecture 7: Neural Network Library Abstractions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-6-optimization-initialization.html">
+ <span class="dropdown-text">Lecture 6: Optimization and Initialization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-5-auto-differentiation-implementation.html">
+ <span class="dropdown-text">Lecture 5: Auto Differentiation Implementation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-4-automatic-differentiation.html">
+ <span class="dropdown-text">Lecture 4: Automatic Differentiation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-3-part-2-manual-neural-networks.html">
+ <span class="dropdown-text">Lecture 3 Part II: Manual Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-3-manual-neural-networks.html">
+ <span class="dropdown-text">Lecture 3: Manual Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/DLSys/cmu-dlsys-lecture-2-ml-refresher-softmax-regression.html">
+ <span class="dropdown-text">Lecture 2: ML Refresher / Softmax Regression</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">ML HW-SW Codesign</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-01-introduction.html">
+ <span class="dropdown-text">Efficient AI Lecture 1: Introduction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-03-pruning-and-sparsity-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 3: Pruning and Sparsity (Part 1)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-04-pruning-and-sparsity-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 4: Pruning and Sparsity (Part II)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-05-quantization-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 5: Quantization (Part I)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-06-quantization-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 6: Quantization (Part II)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-07-neural-architecture-search-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 7: Neural Architecture Search (Part I)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-08-neural-architecture-search-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 8: Neural Architecture Search (Part II)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-09-knowledge-distillation.html">
+ <span class="dropdown-text">Efficient AI Lecture 9: Knowledge Distillation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-10-mcunet-and-tinyml.html">
+ <span class="dropdown-text">Efficient AI Lecture 10: MCUNet and TinyML</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-11-tinyengine.html">
+ <span class="dropdown-text">Efficient AI Lecture 11: TinyEngine</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-12-transformer-and-llm.html">
+ <span class="dropdown-text">Efficient AI Lecture 12: Transformer and LLM</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-13-llm-deployment-techniques.html">
+ <span class="dropdown-text">Efficient AI Lecture 13: LLM Deployment Techniques</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-14-llm-post-training.html">
+ <span class="dropdown-text">Efficient AI Lecture 14: LLM Post-Training</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-15-long-context-llm.html">
+ <span class="dropdown-text">Efficient AI Lecture 15: Long-Context LLM</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-16-vision-transformer.html">
+ <span class="dropdown-text">Efficient AI Lecture 16: Vision Transformer</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-17-gans-video-pointcloud.html">
+ <span class="dropdown-text">Efficient AI Lecture 17: GANs, Video, and Point Cloud</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-18-diffusion-models.html">
+ <span class="dropdown-text">Efficient AI Lecture 18: Diffusion Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-19-distributed-training-part-1.html">
+ <span class="dropdown-text">Efficient AI Lecture 19: Distributed Training (Part 1)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-20-distributed-training-part-2.html">
+ <span class="dropdown-text">Efficient AI Lecture 20: Distributed Training (Part 2)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-21-on-device-training-transfer-learning.html">
+ <span class="dropdown-text">Efficient AI Lecture 21: On-Device Training and Transfer Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/HW-SW-codesign/efficient-ai-lecture-22-quantum-machine-learning-i.html">
+ <span class="dropdown-text">Efficient AI Lecture 22: Quantum Machine Learning I</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">JAX</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/jax-numpy.html">
+ <span class="dropdown-text">JAX NumPy</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/introducing-flax-nnx.html">
+ <span class="dropdown-text">Introducing Flax NNX</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/jax-ai-stack.html">
+ <span class="dropdown-text">JAX AI Stack</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/JAX/scaling-up.html">
+ <span class="dropdown-text">Scaling Up</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">NLP</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-22-advanced-inference-strategies.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 22: Advanced Inference Strategies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-20-long-sequence-models.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 20: Long Sequence Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-19-quantization.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 19: Efficiency and Quantization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-18-parallelism.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 18: Scaling, Parallelism, and Distributed Training</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-17-agents.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 17: Agents and RL</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-15-rl-fundamentals.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 15: Reinforcement Learning Fundamentals</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-14-experimental-design.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 14: Research Skills and Experimental Design</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-13-evaluation.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 13: Evaluation and Benchmarks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-12-multimodal-ii.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 12: Multimodal Modeling II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-11-multimodal-i.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 11: Multimodal Modeling I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-10-retrieval-rag.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 10: Retrieval and RAG</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-8-finetuning-distillation.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 8: Fine-Tuning and Distillation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-7-in-context-learning.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 7: In-Context Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-6-pretraining.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 6: Pretraining</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-5-transformers.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 5: Attention and Transformers</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-4-recurrent-neural-networks.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 4: Recurrent Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-3-language-modeling.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 3: Language Modeling Fundamentals</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-21-mixture-of-experts.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 21: Mixture of Experts</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-16-reinforcement-learning-for-llms.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 16: Reinforcement Learning for LLMs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-9-decoding-algorithms.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 9: Decoding Algorithms</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-2-learned-representation.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 2: Learned Representation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/NLP/cmu-advanced-nlp-lecture-1-introduction-fundamentals.html">
+ <span class="dropdown-text">CMU Advanced NLP Lecture 1: Introduction and Fundamentals</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">RL</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-10-classic-games.html">
+ <span class="dropdown-text">David Silver Lecture 10: Classic Games</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-9-exploration-and-exploitation.html">
+ <span class="dropdown-text">David Silver Lecture 9: Exploration and Exploitation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-8-integrating-learning-and-planning.html">
+ <span class="dropdown-text">David Silver Lecture 8: Integrating Learning and Planning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-7-policy-gradient-methods.html">
+ <span class="dropdown-text">David Silver Lecture 7: Policy Gradient Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-6-value-function-approximation.html">
+ <span class="dropdown-text">David Silver Lecture 6: Value Function Approximation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-5-model-free-control.html">
+ <span class="dropdown-text">David Silver Lecture 5: Model-Free Control</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/cmu-advanced-nlp-reinforcement-learning.html">
+ <span class="dropdown-text">CMU Advanced NLP: Reinforcement Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-4-model-free-prediction.html">
+ <span class="dropdown-text">David Silver Lecture 4: Model-Free Prediction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-3-planning-by-dynamic-programming.html">
+ <span class="dropdown-text">David Silver Lecture 3: Planning by Dynamic Programming</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-2-markov-decision-process.html">
+ <span class="dropdown-text">David Silver Lecture 2: Markov Decision Process</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/RL/david-silver-lecture-1-introduction-to-reinforcement-learning.html">
+ <span class="dropdown-text">David Silver Lecture 1: Introduction to RL</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Papers in Deep Learning</li>
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/generative-adversarial-nets.html">
+ <span class="dropdown-text">Generative Adversarial Nets</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/why-tpu-is-fast-for-dot-product.html">
+ <span class="dropdown-text">Why TPU Is Fast for Dot Product</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/transformer-attention-is-all-you-need.html">
+ <span class="dropdown-text">Transformer: Attention Is All You Need</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/attention-origin-transformer.html">
+ <span class="dropdown-text">Attention: The Origin of Transformer</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/batch-normalization.html">
+ <span class="dropdown-text">Batch Normalization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/papers/lora.html">
+ <span class="dropdown-text">LoRA: Low-Rank Adaptation</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li>
+    <a class="dropdown-item" href="../../ML/deep-learning-book.html">
+ <span class="dropdown-text">Goodfellow Deep Learning Book (Overview)</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li>
+    <a class="dropdown-item" href="../../ML/xor-deep-learning.html">
+ <span class="dropdown-text">Chapter 6.1: XOR Problem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/likelihood-loss-functions.html">
+ <span class="dropdown-text">Chapter 6.2: Loss Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/activation-functions.html">
+ <span class="dropdown-text">Chapter 6.3: Activation Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/architecture-design.html">
+ <span class="dropdown-text">Chapter 6.4: Architecture Design</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/backpropagation.html">
+ <span class="dropdown-text">Chapter 6.5: Back-Propagation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/hessian-prerequisites.html">
+ <span class="dropdown-text">Chapter 7 Prerequisites: Hessian Matrix</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/l2-regularization.html">
+ <span class="dropdown-text">Chapter 7.1.1: L2 Regularization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/l1-regularization.html">
+ <span class="dropdown-text">Chapter 7.1.2: L1 Regularization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/constrained-optimization-regularization.html">
+ <span class="dropdown-text">Chapter 7.2: Constrained Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/regularization-underconstrained.html">
+ <span class="dropdown-text">Chapter 7.3: Under-Constrained Problems</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/dataset-augmentation.html">
+ <span class="dropdown-text">Chapter 7.4: Dataset Augmentation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/noise-robustness.html">
+ <span class="dropdown-text">Chapter 7.5: Noise Robustness</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/semi-supervised-learning.html">
+ <span class="dropdown-text">Chapter 7.6: Semi-Supervised Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/multi-task-learning.html">
+ <span class="dropdown-text">Chapter 7.7: Multi-Task Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/early-stopping.html">
+ <span class="dropdown-text">Chapter 7.8: Early Stopping</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/parameter-tying-sharing.html">
+ <span class="dropdown-text">Chapter 7.9: Parameter Tying &amp; Sharing</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/representation-sparsity.html">
+ <span class="dropdown-text">Chapter 7.10: Sparse Representations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/bagging-ensemble.html">
+ <span class="dropdown-text">Chapter 7.11: Bagging &amp; Ensemble Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/dropout.html">
+ <span class="dropdown-text">Chapter 7.12: Dropout</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/adversarial-training.html">
+ <span class="dropdown-text">Chapter 7.13: Adversarial Training</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/tangent-prop-manifold.html">
+ <span class="dropdown-text">Chapter 7.14: Tangent Prop &amp; Manifolds</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/learning-vs-optimization.html">
+ <span class="dropdown-text">Chapter 8.1: Learning vs Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/optimization-challenges.html">
+ <span class="dropdown-text">Chapter 8.2: Optimization Challenges</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/basic-optimization-algorithms.html">
+ <span class="dropdown-text">Chapter 8.3: Basic Algorithms</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/parameter-initialization.html">
+ <span class="dropdown-text">Chapter 8.4: Parameter Initialization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/adaptive-learning-rates.html">
+ <span class="dropdown-text">Chapter 8.5: Adaptive Learning Rates</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/second-order-methods.html">
+ <span class="dropdown-text">Chapter 8.6: Second-Order Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/optimization-strategies.html">
+ <span class="dropdown-text">Chapter 8.7: Optimization Strategies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/convolution-computation.html">
+ <span class="dropdown-text">Chapter 9.1: Convolution Computation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-motivation.html">
+ <span class="dropdown-text">Chapter 9.2: CNN Motivation</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-pooling.html">
+ <span class="dropdown-text">Chapter 9.3: Pooling</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-infinitely-strong-prior.html">
+ <span class="dropdown-text">Chapter 9.4: Infinitely Strong Prior</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/convolutional-functions.html">
+ <span class="dropdown-text">Chapter 9.5: Convolutional Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-structured-outputs.html">
+ <span class="dropdown-text">Chapter 9.6: Structured Outputs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-data-types.html">
+ <span class="dropdown-text">Chapter 9.7: Data Types</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-efficient-convolution.html">
+ <span class="dropdown-text">Chapter 9.8: Efficient Convolution</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-unsupervised-learning.html">
+ <span class="dropdown-text">Chapter 9.9: Unsupervised Feature Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/cnn-neuroscience.html">
+ <span class="dropdown-text">Chapter 9.10: Neuroscientific Basis</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-unfold-computation-graph.html">
+ <span class="dropdown-text">Chapter 10.1: Unfold Computation Graph</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-recurrent-neural-networks.html">
+ <span class="dropdown-text">Chapter 10.2: Recurrent Neural Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-bidirectional.html">
+ <span class="dropdown-text">Chapter 10.3: Bidirectional RNN</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-encoder-decoder.html">
+ <span class="dropdown-text">Chapter 10.4: Encoder-Decoder Seq2Seq</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-deep.html">
+ <span class="dropdown-text">Chapter 10.5: Deep RNN</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-recursive.html">
+ <span class="dropdown-text">Chapter 10.6: Recursive Neural Network</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-long-term-dependency.html">
+ <span class="dropdown-text">Chapter 10.7: Long-Term Dependencies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-echo-state.html">
+ <span class="dropdown-text">Chapter 10.8: Echo State Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-leaky-unit.html">
+ <span class="dropdown-text">Chapter 10.9: Leaky Units</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-lstm-gru.html">
+ <span class="dropdown-text">Chapter 10.10: LSTM and GRU</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-optimize-long-term.html">
+ <span class="dropdown-text">Chapter 10.11: Optimizing Long-Term Dependencies</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/rnn-explicit-memory.html">
+ <span class="dropdown-text">Chapter 10.12: Explicit Memory</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/practical-methodology.html">
+ <span class="dropdown-text">Chapter 11: Practical Methodology</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/large-scale-deep-learning.html">
+ <span class="dropdown-text">Chapter 12.1: Large-Scale Deep Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/image-preprocessing-normalization.html">
+ <span class="dropdown-text">Chapter 12.2: Image Preprocessing and Normalization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/automatic-speech-recognition.html">
+ <span class="dropdown-text">Chapter 12.3: Automatic Speech Recognition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/nlp-applications.html">
+ <span class="dropdown-text">Chapter 12.4: NLP Applications</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/other-applications.html">
+ <span class="dropdown-text">Chapter 12.5: Other Applications</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/linear-factor-models.html">
+ <span class="dropdown-text">Chapter 13: Linear Factor Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/autoencoders.html">
+ <span class="dropdown-text">Chapter 14: Autoencoders</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/representation-learning.html">
+ <span class="dropdown-text">Chapter 15: Representation Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/structured-probabilistic-models.html">
+ <span class="dropdown-text">Chapter 16: Structured Probabilistic Models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/monte-carlo-methods.html">
+ <span class="dropdown-text">Chapter 17: Monte Carlo Methods</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/confronting-partition-function.html">
+ <span class="dropdown-text">Chapter 18: Confronting the Partition Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/approximate-inference.html">
+ <span class="dropdown-text">Chapter 19: Approximate Inference</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/deep-generative-models.html">
+ <span class="dropdown-text">Chapter 20: Deep Generative Models</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-quantum-machine" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Quantum Machine</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-quantum-machine">    
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/your-first-quantum-experiment.html">
+ <span class="dropdown-text">Your First Quantum Experiment</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/the-math-behind-quantum-entanglement.html">
+ <span class="dropdown-text">The Math Behind Quantum Entanglement</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/from-zero-to-quantum.html">
+ <span class="dropdown-text">From Zero to Quantum</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/qiskit-lesson-1-classical-and-quantum-information.html">
+ <span class="dropdown-text">Qiskit Lesson 1: Classical and Quantum Information</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../QuantumMachine/qiskit-lesson-2-multiple-systems.html">
+ <span class="dropdown-text">Qiskit Lesson 2: Multiple Systems</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-math" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Math</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-math">    
+        <li>
+    <a class="dropdown-item" href="../../Math/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Probability</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/index.html">
+ <span class="dropdown-text">MIT 6.041 Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture25-classical-inference-iii.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 25: Classical Statistical Inference III</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture24-classical-inference-ii.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 24: Classical Statistical Inference II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture23-classical-inference-i.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 23: Classical Statistical Inference I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture22-bayesian-inference-ii.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 22: Bayesian Statistical Inference II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture21-bayesian-inference-i.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 21: Bayesian Statistical Inference I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture20-central-limit-theorem.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 20: Central Limit Theorem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/mit-6041-lecture19-weak-law.html">
+ <span class="dropdown-text">MIT 6.041SC Lecture 19: Weak Law of Large Numbers</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/markov-chains-iii.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Markov Chains III</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/markov-chains-ii.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Markov Chains II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/markov-chains-i.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Markov Chains I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/poisson-process-ii.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Poisson Process II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/poisson-process-i.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Poisson Process I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/bernoulli-process.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Bernoulli Process</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/iterated-expectations.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Iterated Expectations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/derived-distributions-covariance.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Derived Distributions and Covariance</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/continuous-bayes-rule-derived-distributions.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Continuous Bayes’ Rule and Derived Distributions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/multiple-continuous-random-variables.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Multiple Continuous Random Variables</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/continuous-random-variables.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Continuous Random Variables</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/discrete-random-variables-3.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Discrete Random Variables III</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/discrete-random-variables-2.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Discrete Random Variables II</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/discrete-random-variables-1.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Discrete Random Variables I</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/counting.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Counting</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/independence.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Independence</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/conditioning-bayes-rule.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Conditioning and Bayes’ Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Probability/probability-models-axioms.html">
+ <span class="dropdown-text">MIT 6.041 Probability: Probability Models and Axioms</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Information Theory</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/index.html">
+ <span class="dropdown-text">Oxford Math Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/oxford-lecture-1-defining-entropy-information.html">
+ <span class="dropdown-text">Oxford Information Theory Lecture 1: Defining Entropy and Information</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/oxford-lecture-2-basic-properties-information.html">
+ <span class="dropdown-text">Oxford Information Theory Lecture 2: Basic Properties of Information</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/InformationTheory/oxford-lecture-3-introducing-codes.html">
+ <span class="dropdown-text">Oxford Information Theory Lecture 3: Introducing Codes</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Calculus</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/six-functions-rules-theorems.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Six Functions, Six Rules, and Six Theorems</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/differential-equations-of-growth.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Differential Equations of Growth</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/differential-equations-of-motion.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Differential Equations of Motion</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/power-series-eulers-great-formula.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Power Series and Euler’s Great Formula</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/linear-approximation-newtons-method.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Linear Approximation and Newton’s Method</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/growth-rates-log-graphs.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Growth Rates and Log Graphs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/derivatives-ln-arcsin.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Derivatives of ln y and arcsin(y)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/limits-continuous-functions.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Limits and Continuous Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/derivative-sin-cos.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Derivative of sin x and cos x</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/product-quotient-rule.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Product Rule and Quotient Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/chain-rule.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Chains and the Chain Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/big-picture-integral.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Big Picture Integral</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/exponential-function.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: The Exponential Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/max-min-second-derivative.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Max, Min, and Second Derivative</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/big-picture-derivatives.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Big Picture on Derivatives</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/Calculus/highlights-of-calculus.html">
+ <span class="dropdown-text">Gilbert Strang’s Calculus: Highlights</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Reflections &amp; Synthesis</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/reflections/mit1806-invertibility-connections.html">
+ <span class="dropdown-text">Invertibility Connections</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/reflections/taylor-euler-fourier.html">
+ <span class="dropdown-text">Taylor, Euler, and Fourier</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">MIT 18.06SC Linear Algebra</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture1-geometry.html">
+ <span class="dropdown-text">Lecture 1: Geometry</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture2-elimination.html">
+ <span class="dropdown-text">Lecture 2: Elimination</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture3-multiplication.html">
+ <span class="dropdown-text">Lecture 3: Multiplication</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture4-lu-decomposition.html">
+ <span class="dropdown-text">Lecture 4: LU Decomposition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture5-permutations.html">
+ <span class="dropdown-text">Lecture 5.1: Permutations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture5-2-transpose.html">
+ <span class="dropdown-text">Lecture 5.2: Transpose</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture5-3-spaces.html">
+ <span class="dropdown-text">Lecture 5.3: Spaces</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture6-column-null-space.html">
+ <span class="dropdown-text">Lecture 6: Column &amp; Null Space</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture7-solving-ax-0.html">
+ <span class="dropdown-text">Lecture 7: Solving Ax=0</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture8-solving-ax-b.html">
+ <span class="dropdown-text">Lecture 8: Solving Ax=b</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture9-independence-basis-dimension.html">
+ <span class="dropdown-text">Lecture 9: Independence, Basis, Dimension</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture10-four-subspaces.html">
+ <span class="dropdown-text">Lecture 10: Four Fundamental Subspaces</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture11-matrix-spaces.html">
+ <span class="dropdown-text">Lecture 11: Matrix Spaces</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture12-graphs-networks.html">
+ <span class="dropdown-text">Lecture 12: Graphs and Networks</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture13-quiz-review.html">
+ <span class="dropdown-text">Lecture 13: Quiz 1 Review</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture14-orthogonality.html">
+ <span class="dropdown-text">Lecture 14: Orthogonality</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture15-projections.html">
+ <span class="dropdown-text">Lecture 15: Projections</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture16-least-squares.html">
+ <span class="dropdown-text">Lecture 16: Least Squares</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture17-gram-schmidt.html">
+ <span class="dropdown-text">Lecture 17: Gram-Schmidt</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture18-determinants.html">
+ <span class="dropdown-text">Lecture 18: Determinants</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture19-determinant-formulas.html">
+ <span class="dropdown-text">Lecture 19: Determinant Formulas</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture20-cramers-rule.html">
+ <span class="dropdown-text">Lecture 20: Inverse &amp; Volume</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture21-eigenvalues-eigenvectors.html">
+ <span class="dropdown-text">Lecture 21: Eigenvalues &amp; Eigenvectors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture22-diagonalization-powers.html">
+ <span class="dropdown-text">Lecture 22: Diagonalization &amp; Powers</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture23-differential-equations.html">
+ <span class="dropdown-text">Lecture 23: Differential Equations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture24-markov-fourier.html">
+ <span class="dropdown-text">Lecture 24: Markov &amp; Fourier</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture25-symmetric-positive-definite.html">
+ <span class="dropdown-text">Lecture 25: Symmetric &amp; Positive Definite</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture26-complex-matrices-fft.html">
+ <span class="dropdown-text">Lecture 26: Complex Matrices &amp; FFT</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture27-positive-definite-minima.html">
+ <span class="dropdown-text">Lecture 27: Positive Definite &amp; Minima</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture28-similar-matrices-jordan.html">
+ <span class="dropdown-text">Lecture 28: Similar Matrices &amp; Jordan Form</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture29-svd.html">
+ <span class="dropdown-text">Lecture 29: Singular Value Decomposition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture30-linear-transformations.html">
+ <span class="dropdown-text">Lecture 30: Linear Transformations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture31-change-of-basis.html">
+ <span class="dropdown-text">Lecture 31: Change of Basis</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.06/mit1806-lecture33-left-right-inverse.html">
+ <span class="dropdown-text">Lecture 33: Left &amp; Right Inverse</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">MIT 18.065: Linear Algebra Applications</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture1-column-space.html">
+ <span class="dropdown-text">Lecture 1: Column Space</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture2-multiplying-factoring.html">
+ <span class="dropdown-text">Lecture 2: Multiplying and Factoring Matrices</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture3-orthonormal-columns.html">
+ <span class="dropdown-text">Lecture 3: Orthonormal Columns</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture4-eigenvalues-eigenvectors.html">
+ <span class="dropdown-text">Lecture 4: Eigenvalues and Eigenvectors</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture5-positive-definite.html">
+ <span class="dropdown-text">Lecture 5: Positive Definite Matrices</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture6-svd.html">
+ <span class="dropdown-text">Lecture 6: Singular Value Decomposition</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture7-eckart-young.html">
+ <span class="dropdown-text">Lecture 7: Eckart-Young Theorem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture8-norms.html">
+ <span class="dropdown-text">Lecture 8: Norms</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture9-least-squares.html">
+ <span class="dropdown-text">Lecture 9: Least Squares</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture10-axb-difficulties.html">
+ <span class="dropdown-text">Lecture 10: Survey of Ax=b Difficulties</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/lecture-11-minimize-norm-subject-to-constraint.html">
+ <span class="dropdown-text">Lecture 11: Minimize Norm subject to Constraint</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture12-eigenvalue-algorithms.html">
+ <span class="dropdown-text">Lecture 12: Computing Eigenvalues</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture13-randomized-matrix-multiplication.html">
+ <span class="dropdown-text">Lecture 13: Randomized Matrix Multiplication</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture14-low-rank-changes-inverse.html">
+ <span class="dropdown-text">Lecture 14: Low Rank Changes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture15-matrix-derivatives.html">
+ <span class="dropdown-text">Lecture 15: Matrix Derivatives</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture16-derivative-inverse-singular-values.html">
+ <span class="dropdown-text">Lecture 16: Derivative of Inverse and Singular Values</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture17-rapidly-decreasing-singular-values.html">
+ <span class="dropdown-text">Lecture 17: Rapidly Decreasing Singular Values</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture18-counting-parameters-svd-lu-qr-saddle-points.html">
+ <span class="dropdown-text">Lecture 18: Counting Parameters in SVD, LU, QR, and Saddle Points</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture19-saddle-point-maxmin-principle.html">
+ <span class="dropdown-text">Lecture 19: Saddle Point and the Max–Min Principle</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture20-probability-definitions-inequalities.html">
+ <span class="dropdown-text">Lecture 20: Probability Definitions and Inequalities</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture21-minimizing-function.html">
+ <span class="dropdown-text">Lecture 21: Minimizing a Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture22-gradient-descent.html">
+ <span class="dropdown-text">Lecture 22: Gradient Descent</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture23-accelerating-gradient-descent-momentum.html">
+ <span class="dropdown-text">Lecture 23: Accelerating Gradient Descent (Momentum)</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture24-linear-programming-two-person-games.html">
+ <span class="dropdown-text">Lecture 24: Linear Programming and Two-Person Games</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture25-stochastic-gradient-descent.html">
+ <span class="dropdown-text">Lecture 25: Stochastic Gradient Descent</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture26-structure-of-neural-nets.html">
+ <span class="dropdown-text">Lecture 26: Structure of Neural Nets for Deep Learning</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture27-backpropagation-partial-gradients.html">
+ <span class="dropdown-text">Lecture 27: Back Propagation and Partial Gradients</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture30-completing-rank1-circulants.html">
+ <span class="dropdown-text">Lecture 30: Completing a Rank-1 Matrix, Circulants</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture31-fourier-matrix.html">
+ <span class="dropdown-text">Lecture 31: Eigenvectors of Circulant Matrices, Fourier Matrix</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture32-convolution-rule.html">
+ <span class="dropdown-text">Lecture 32: The Convolution Rule</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture34-distance-matrices-procrustes.html">
+ <span class="dropdown-text">Lecture 34: Distance Matrices, Procrustes Problem</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/MIT18.065/mit18065-lecture35-find-clusters-graph.html">
+ <span class="dropdown-text">Lecture 35: Find Clusters in Graph</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Stanford EE 364A: Convex Optimization</li>
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/lectures.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture1-intro.html">
+ <span class="dropdown-text">Lecture 1: Introduction</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture2-math-foundations.html">
+ <span class="dropdown-text">Lecture 2: Convex Sets</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture3-convex-functions.html">
+ <span class="dropdown-text">Lecture 3: Convex Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture4-part1-operations-preserving-convexity.html">
+ <span class="dropdown-text">Lecture 4.1: Operations Preserving Convexity</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture4-part2-conjugate-quasiconvex.html">
+ <span class="dropdown-text">Lecture 4.2: Conjugate &amp; Quasiconvex Functions</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture5-part1-log-concave-convex.html">
+ <span class="dropdown-text">Lecture 5.1: Log-Concave &amp; Log-Convex</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture5-part2-monotonicity.html">
+ <span class="dropdown-text">Lecture 5.2: Monotonicity</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture6-optimization-problems.html">
+ <span class="dropdown-text">Chapter 4.1: Optimization Problems</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture7-convex-optimization.html">
+ <span class="dropdown-text">Chapter 4.2: Convex Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture8-linear-optimization.html">
+ <span class="dropdown-text">Chapter 4.3: Linear Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-lecture9-quadratic-optimization.html">
+ <span class="dropdown-text">Chapter 4.4: Quadratic Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter4-5-geometric-programming.html">
+ <span class="dropdown-text">Chapter 4.5: Geometric Programming</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter4-6-generalized-inequality-constraints.html">
+ <span class="dropdown-text">Chapter 4.6: Generalized Inequality Constraints</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter4-7-vector-optimization.html">
+ <span class="dropdown-text">Chapter 4.7: Vector Optimization</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter5-1-lagrange-dual-function.html">
+ <span class="dropdown-text">Chapter 5.1: The Lagrange Dual Function</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Math/EE364A/ee364a-chapter5-2-lagrange-dual-problem.html">
+ <span class="dropdown-text">Chapter 5.2: The Lagrange Dual Problem</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-theory-to-repro" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Theory-to-Repro</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-theory-to-repro">    
+        <li>
+    <a class="dropdown-item" href="../../Theory-to-Repro/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Theory-to-Repro/linear-regression-three-ways.html">
+ <span class="dropdown-text">Linear Regression via Three Solvers</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li>
+    <a class="dropdown-item" href="../../ML/k_means_clustering.html">
+ <span class="dropdown-text">K-Means Clustering</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/logistic_regression.html">
+ <span class="dropdown-text">Logistic Regression</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../ML/axis.html">
+ <span class="dropdown-text">Axis Operations</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Algorithm/dp_regex.html">
+ <span class="dropdown-text">DP Regex</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-building-startups" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Building Startups</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-building-startups">    
+        <li>
+    <a class="dropdown-item" href="../../Startups/index.html">
+ <span class="dropdown-text">Overview</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../Startups/getting-and-evaluating-startup-ideas.html">
+ <span class="dropdown-text">Getting and Evaluating Startup Ideas</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="../../about.html"> 
+<span class="menu-text">About</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://github.com/ickma2311/ickma2311.github.io/discussions"> 
+<span class="menu-text">Feedback</span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#parallel-meta-generation-best-of-n-voting-and-weighted-voting" id="toc-parallel-meta-generation-best-of-n-voting-and-weighted-voting" class="nav-link active" data-scroll-target="#parallel-meta-generation-best-of-n-voting-and-weighted-voting">1. Parallel Meta-Generation: Best-of-N, Voting, and Weighted Voting</a>
+  <ul class="collapse">
+  <li><a href="#best-of-n-and-verifier-quality" id="toc-best-of-n-and-verifier-quality" class="nav-link" data-scroll-target="#best-of-n-and-verifier-quality">Best-of-N and Verifier Quality</a></li>
+  <li><a href="#voting-self-consistency-and-weighted-voting" id="toc-voting-self-consistency-and-weighted-voting" class="nav-link" data-scroll-target="#voting-self-consistency-and-weighted-voting">Voting (<code>Self-Consistency</code>) and Weighted Voting</a></li>
+  <li><a href="#what-voting-actually-computes-wu-et-al.-theorem-2-slides-4346-51155313" id="toc-what-voting-actually-computes-wu-et-al.-theorem-2-slides-4346-51155313" class="nav-link" data-scroll-target="#what-voting-actually-computes-wu-et-al.-theorem-2-slides-4346-51155313">What Voting Actually Computes: Wu et al.&nbsp;Theorem 2 (Slides 43–46; 51:15–53:13)</a></li>
+  </ul></li>
+  <li><a href="#sequential-refinement-why-feedback-noise-matters" id="toc-sequential-refinement-why-feedback-noise-matters" class="nav-link" data-scroll-target="#sequential-refinement-why-feedback-noise-matters">2. Sequential Refinement: Why Feedback Noise Matters</a>
+  <ul class="collapse">
+  <li><a href="#mathematical-intuition-the-taylorswift-toy-model-slide-59-63126509" id="toc-mathematical-intuition-the-taylorswift-toy-model-slide-59-63126509" class="nav-link" data-scroll-target="#mathematical-intuition-the-taylorswift-toy-model-slide-59-63126509">Mathematical Intuition: The <code>"TAYLORSWIFT"</code> Toy Model (Slide 59; 63:12–65:09)</a></li>
+  </ul></li>
+  <li><a href="#inference-scaling-laws-smaller-model-more-samples-vs.-larger-model" id="toc-inference-scaling-laws-smaller-model-more-samples-vs.-larger-model" class="nav-link" data-scroll-target="#inference-scaling-laws-smaller-model-more-samples-vs.-larger-model">3. Inference Scaling Laws: Smaller Model + More Samples vs.&nbsp;Larger Model</a></li>
+  <li><a href="#generating-longer-outputs-long-cot-reasoning-length-control" id="toc-generating-longer-outputs-long-cot-reasoning-length-control" class="nav-link" data-scroll-target="#generating-longer-outputs-long-cot-reasoning-length-control">4. Generating Longer Outputs: Long CoT Reasoning &amp; Length Control</a></li>
+  <li><a href="#key-takeaways-slide-73-79137937" id="toc-key-takeaways-slide-73-79137937" class="nav-link" data-scroll-target="#key-takeaways-slide-73-79137937">Key Takeaways (Slide 73; 79:13–79:37)</a></li>
+  <li><a href="#primary-sources" id="toc-primary-sources" class="nav-link" data-scroll-target="#primary-sources">Primary Sources</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<div class="quarto-title-block"><div><h1 class="title">Test-Time Compute Scales Three Ways—Sample, Refine, or Think Longer</h1><button type="button" class="btn code-tools-button" id="quarto-code-tools-source"><i class="bi"></i> Code</button></div></div>
+<p class="subtitle lead">CMU Advanced NLP · Lecture 22: Advanced Inference Strategies</p>
+  <div class="quarto-categories">
+    <div class="quarto-category">NLP</div>
+    <div class="quarto-category">Test-Time Compute</div>
+    <div class="quarto-category">Best-of-N</div>
+    <div class="quarto-category">Self-Consistency</div>
+    <div class="quarto-category">Reasoning Models</div>
+    <div class="quarto-category">DeepSeek-R1</div>
+    <div class="quarto-category">L1</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    How test-time compute scales language model accuracy through parallel aggregation (Best-of-N, Majority Voting, Weighted Voting, and Wu et al.&nbsp;Theorem 2), sequential refinement (extrinsic vs.&nbsp;noisy intrinsic feedback), inference scaling laws, and length-controlled long chain-of-thought reasoning models.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Chao Ma </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">December 16, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<iframe width="100%" height="500" src="https://www.youtube.com/embed/VZ0Ziax674Y" title="CMU Advanced NLP Fall 2025 (22): Test-Time Scaling Strategies" frameborder="0" allowfullscreen="">
+</iframe>
+<p>Pretraining and post-training are no longer the only levers for capability: spending extra <strong>test-time compute</strong> during inference defines a third scaling axis (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=2">slides, pp.&nbsp;2–11</a>). Sean Welleck’s Lecture 22 (Class #26 on the <a href="https://cmu-l3.github.io/anlp-fall2025/#schedule">CMU Advanced NLP Fall 2025 schedule</a>, November 20, 2025; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf">slides PDF, 74 pp.</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y">Fall 2025 recording on YouTube</a>, <code>79m43s</code>) splits test-time scaling into two families—<strong>generating multiple times</strong> (parallel sampling, refinement, and inference scaling laws) and <strong>generating longer outputs</strong> (long chain-of-thought RL and length control)—summarized on <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=73">slide, p.&nbsp;73</a> (<a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4753s">79:13–79:37</a>).</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="anlp22-assets/test-time-scaling-taxonomy.png" class="lightbox" data-gallery="quarto-lightbox-gallery-1" title="Test-Time Compute: Sample, Refine, or Think Longer. Three panels contrast parallel aggregation (Best-of-N vs.&nbsp;Majority and Weighted Voting), sequential refinement (extrinsic verifiers vs.&nbsp;noisy intrinsic self-critique), and long-CoT RL with s1 budget forcing and L1 length control."><img src="anlp22-assets/test-time-scaling-taxonomy.png" class="img-fluid figure-img" alt="Three-panel diagram titled Test-Time Compute: Sample, Refine, or Think Longer. Panel 1 Sample Many shows Weighted Voting exceeding Best-of-N on MATH500 (Sun et al. N=1024: 52.45% vs 46.53% Majority and 46.31% Best-of-N), Lightman et al. PRM 78.2% vs ORM 72.4% at N=1860, and Cobbe et al. reward hacking peaking near 39.6% at N=400 before dropping to 37.2% by N=3,200. Panel 2 Refine Sequentially diagrams the draft-check-revise loop, contrasting extrinsic wins (MBPP Self-Debugging 72.2% to 75.6% with unit tests plus explanation; AlphaVerus ~27% to ~33%) against noisy intrinsic critique on GSM8K GPT-3.5 (-1.2 pts net across 2 rounds: 8.8% Correct to Wrong vs 7.6% Fixed). Panel 3 Think Longer covers long-CoT RL search, DeepSeek-R1-Zero AIME 2024 scaling (77.9% pass@1 to 86.7% Cons@16), s1 budget forcing, and L1 RL length control across 512 to 3,600 requested tokens."></a></p>
+<figcaption>Test-Time Compute: Sample, Refine, or Think Longer. Three panels contrast parallel aggregation (Best-of-N vs.&nbsp;Majority and Weighted Voting), sequential refinement (extrinsic verifiers vs.&nbsp;noisy intrinsic self-critique), and long-CoT RL with s1 budget forcing and L1 length control.</figcaption>
+</figure>
+</div>
+<hr>
+<section id="parallel-meta-generation-best-of-n-voting-and-weighted-voting" class="level2">
+<h2 class="anchored" data-anchor-id="parallel-meta-generation-best-of-n-voting-and-weighted-voting">1. Parallel Meta-Generation: Best-of-N, Voting, and Weighted Voting</h2>
+<p>Standard decoding calls a generator <span class="math inline">\(G(\cdot \mid x)\)</span> once; <strong>meta-generation algorithms</strong> draw multiple candidates <span class="math inline">\(y^{(1)}, \dots, y^{(N)} \overset{\text{iid}}{\sim} G(\cdot \mid x)\)</span> and aggregate them via <span class="math inline">\(\hat{y} = h(y^{(1)}, \dots, y^{(N)})\)</span> (<a href="https://arxiv.org/abs/2406.16838">Welleck et al., 2024</a>; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=13">slides, pp.&nbsp;13–15</a>). Let <span class="math inline">\(a(y^{(i)})\)</span> denote the final extracted answer from candidate trace <span class="math inline">\(y^{(i)}\)</span>.</p>
+<section id="best-of-n-and-verifier-quality" class="level3">
+<h3 class="anchored" data-anchor-id="best-of-n-and-verifier-quality">Best-of-N and Verifier Quality</h3>
+<p><strong>Best-of-N</strong> selects the single candidate with the highest reward-model (verifier) score <span class="math inline">\(v(y) \in \mathbb{R}\)</span>, approximating the maximum true reward over the generator’s support (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=16">slides, pp.&nbsp;16–27</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=882s">14:42–36:10</a>):</p>
+<p><span class="math display">\[
+\text{Best-of-}N = \arg\max_{y \in \{y^{(1)}, \dots, y^{(N)}\}} v(y) \;\approx\; \arg\max_{y \in \operatorname{supp}(G(\cdot\mid x))} v(y) \;\approx\; \arg\max_{y \in \operatorname{supp}(G(\cdot\mid x))} R(y).
+\]</span></p>
+<ul>
+<li><strong>Oracle verifier ceiling (<a href="https://arxiv.org/abs/2407.21787">Brown et al., 2024</a>; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=18">slides, pp.&nbsp;18–19</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=978s">16:18</a>):</strong> With a perfect oracle on <code>MATH</code>, coverage (<code>At least 1 correct</code>) climbs dramatically as <span class="math inline">\(N\)</span> grows from <code>1</code> to <code>10⁴</code>—approaching <code>~0.98</code> for <code>Llama-3-70B-Instruct</code>, <code>Llama-3-8B-Instruct</code>, and <code>Gemma-7B</code>—and real perfect verifiers exist in formal theorem proving (<code>Draft, Sketch, and Prove</code>, Jiang et al., 2023 on <code>MiniF2F</code> out of <code>488</code> problems).</li>
+<li><strong>Over-optimization / reward hacking (<a href="https://arxiv.org/abs/2110.14168">Cobbe et al., 2021</a>; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=27">slides, pp.&nbsp;27–28</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2127s">35:27–36:04</a>):</strong> Because a learned verifier <span class="math inline">\(v(y)\)</span> only approximates <span class="math inline">\(R(y)\)</span>, maximizing <span class="math inline">\(v\)</span> over too many samples exploits false positives. On Slide 28, GSM8K solve rate rises from <code>~34.7%</code> at <code>N=25</code> to a peak near <strong><code>~39.6%</code> at <code>N=400</code></strong>, then <strong>drops to <code>~37.2%</code> by <code>N=3,200</code></strong>.</li>
+<li><strong>Stronger verifiers (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=29">slides, pp.&nbsp;29–34</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2239s">37:19</a>):</strong>
+<ul>
+<li><strong>Process Reward Models (<code>PRM</code>, Lightman et al., 2023, Slide 31):</strong> Scoring intermediate steps instead of only final outcomes lifts <code>MATH</code> Best-of-<code>1860</code> solve rate to <strong><code>78.2%</code></strong> (<code>PRM</code>) vs.&nbsp;<strong><code>72.4%</code></strong> (<code>ORM</code>) and <strong><code>69.6%</code></strong> (<code>Majority Voting</code>).</li>
+<li><strong>Generative / CoT Reward Models (<code>GenRM-CoT</code>, Zhang et al., 2025, Slides 32–34):</strong> Letting the verifier itself generate chain-of-thought rationales—and scaling evaluation compute via <code>MajVote@K</code> across <code>K = 1..32</code> rationales on GSM8K Best-of-<code>16</code> (<code>Gemma-2B/7B/9B</code>)—dips slightly below greedy <code>GenRM-CoT</code> at <code>K=1</code> across all three sizes, then outperforms greedy <code>GenRM-CoT</code> for <code>K ≥ 2</code> and beats <code>LLM-as-a-Judge</code> at every <code>K</code>.</li>
+</ul></li>
+</ul>
+</section>
+<section id="voting-self-consistency-and-weighted-voting" class="level3">
+<h3 class="anchored" data-anchor-id="voting-self-consistency-and-weighted-voting">Voting (<code>Self-Consistency</code>) and Weighted Voting</h3>
+<p>When distinct reasoning traces map to an equivalence class of final answers <span class="math inline">\(a(y^{(i)})\)</span>, <strong>Majority Voting</strong> requires no verifier, while <strong>Weighted Voting</strong> weights each vote by <span class="math inline">\(v(y^{(i)})\)</span> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=35">slides, pp.&nbsp;35–42</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2672s">44:32–50:47</a>):</p>
+<p><span class="math display">\[
+\hat{a}_{\text{vote}} = \arg\max_a \sum_{i=1}^{N} \mathbf{1}\!\big[a(y^{(i)}) = a\big], \qquad
+\hat{a}_{\text{w-vote}} = \arg\max_a \sum_{i=1}^{N} v\!\big(y^{(i)}\big)\, \mathbf{1}\!\big[a(y^{(i)}) = a\big].
+\]</span></p>
+<ul>
+<li><strong>Beats log-likelihood scoring (<code>Minerva 62B</code> on <code>MATH</code>, Slide 38):</strong> Greedy <code>pass1 T=0.0</code> gets <strong><code>26.5%</code></strong>, sampling <code>pass1 T=0.6</code> gets <strong><code>21.8%</code></strong>, <code>Log-likelihood 1@k</code> gets <strong><code>23.8%</code></strong>, and <strong><code>Majority Voting 1@k</code></strong> jumps to <strong><code>42.0%</code></strong>.</li>
+<li><strong>Stacks on long-CoT RL models (<code>DeepSeek-R1-Zero</code> on <code>AIME 2024</code>, Slide 39; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2950s">49:10</a>):</strong> Even on <code>DeepSeek-R1-Zero</code>, <code>Cons@16</code> (<code>voting@16</code>) lifts AIME 2024 accuracy cleanly above <code>pass@1</code> across training (reaching <strong><code>86.7%</code></strong> <code>Cons@16</code> vs.&nbsp;<code>77.9%</code> <code>pass@1</code> at <code>10,400</code> steps).</li>
+<li><strong>Weighted Voting beats both unweighted Voting and Best-of-N (<code>Sun et al., 2024</code>, <a href="https://arxiv.org/abs/2403.09472">arXiv:2403.09472</a>, Fig. 4 / Slide 42; <code>Zhang et al., 2025</code>, Slide 41):</strong> On <code>MATH500</code> with a <code>34B</code> generator and <code>34B</code> outcome-and-process reward model (Slide 42), <code>Weighted Voting</code> climbs from <code>23.26%</code> (<code>N=1</code>) to <strong><code>52.45%</code></strong> (<code>N=1024</code>), outperforming <code>Majority Voting</code> (<code>46.53%</code>, <code>+5.92</code> pts) and <code>Best-of-N</code> (<code>46.31%</code>, <code>+6.14</code> pts, peaking at <code>46.37%</code> at <code>N=512</code>). Similarly, on Slide 41 (<code>Zhang et al., 2025</code>), <code>SC + GenRM-CoT</code> matches <code>SC + Disc RM</code> (<code>N=32</code>) with <strong><code>2.5×</code></strong> fewer samples.</li>
+</ul>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="anlp22-assets/parallel-aggregation-and-self-correction.png" class="lightbox" data-gallery="quarto-lightbox-gallery-2" title="Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left: central estimates from Sun et al.&nbsp;(2024, arXiv:2403.09472 Fig. 4; Slide 42) for a 34B generator + 34B verifier on MATH500 across N=1 to 1024 on a base-2 log axis (omitting the paper’s variability bands). Right: verbatim GSM8K GPT-3.5 two-round intrinsic self-correction shares from Huang et al.&nbsp;(2024; Slide 58) on a zero-baseline bar chart summing to 100.0%."><img src="anlp22-assets/parallel-aggregation-and-self-correction.png" class="img-fluid figure-img" alt="Two-panel published benchmark chart titled Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left panel plots central estimates from Sun et al. 2024 Figure 4 (34B generator plus 34B verifier on MATH500) on a base-2 log x-axis from N=1 to 1024: Weighted Voting rises from 23.26% to 52.45%, Majority Voting plateaus at 46.53%, and Best-of-N peaks at 46.37% at N=512 before edging to 46.31% at N=1024. Right panel plots Huang et al. 2024 GSM8K GPT-3.5 two-round intrinsic self-correction shares on a zero-baseline bar chart summing to 100.0%: 74.7% No Change, 8.8% Correct to Incorrect, 7.6% Incorrect to Correct, and 8.9% Incorrect to Incorrect (changed to a different wrong answer), giving a net -1.2 percentage point drop."></a></p>
+<figcaption>Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left: central estimates from Sun et al.&nbsp;(2024, arXiv:2403.09472 Fig. 4; Slide 42) for a 34B generator + 34B verifier on MATH500 across N=1 to 1024 on a base-2 log axis (omitting the paper’s variability bands). Right: verbatim GSM8K GPT-3.5 two-round intrinsic self-correction shares from Huang et al.&nbsp;(2024; Slide 58) on a zero-baseline bar chart summing to 100.0%.</figcaption>
+</figure>
+</div>
+</section>
+<section id="what-voting-actually-computes-wu-et-al.-theorem-2-slides-4346-51155313" class="level3">
+<h3 class="anchored" data-anchor-id="what-voting-actually-computes-wu-et-al.-theorem-2-slides-4346-51155313">What Voting Actually Computes: Wu et al.&nbsp;Theorem 2 (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=43">Slides 43–46</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=3075s">51:15–53:13</a>)</h3>
+<p>When i.i.d. candidates <span class="math inline">\((z^{(i)}, a^{(i)}) \sim g(\cdot \mid x)\)</span> pair a reasoning chain <span class="math inline">\(z\)</span> with a final answer <span class="math inline">\(a\)</span> under an integrable verifier score <span class="math inline">\(v(x, z, a)\)</span>, normalized weighted voting <span class="math inline">\(\frac{1}{N}\sum_{i=1}^N v(x, z^{(i)}, a^{(i)})\mathbf{1}[a^{(i)}=a]\)</span> <strong>marginalizes out</strong> <span class="math inline">\(z\)</span>. Assuming each test example <span class="math inline">\(x_i\)</span> has a unique population maximizer <span class="math inline">\(\arg\max_a \sum_z v(x_i, z, a)g(z, a \mid x_i)\)</span> (so ties do not prevent convergence), the law of large numbers implies that as <span class="math inline">\(N \to \infty\)</span> over <span class="math inline">\(M\)</span> test examples <span class="math inline">\((x_i, a_i^*)\)</span>:</p>
+<p><span class="math display">\[
+\lim_{N \to \infty} \text{Acc}_{\text{w-vote}}(N) \;=\; \frac{1}{M} \sum_{i=1}^{M} \mathbf{1}\!\left[a_i^* = \arg\max_a \sum_z v(x_i, z, a)\, g(z, a \mid x_i)\right]
+\]</span></p>
+<p>(with unweighted voting as the special case <span class="math inline">\(v \equiv 1\)</span>). Three practical consequences follow (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=44">slides, pp.&nbsp;44–46</a>):</p>
+<ol type="1">
+<li><strong>When weighted voting beats unweighted voting:</strong> On a single problem, weighting wins when the <strong>ranking of answers</strong> under <span class="math inline">\(\sum_z v \cdot g\)</span> places <span class="math inline">\(a_i^*\)</span> above all wrong answers even if <span class="math inline">\(g\)</span> alone did not (weighting can <em>reduce</em> the absolute mass on <span class="math inline">\(a_i^*\)</span>, as long as it suppresses leading wrong answers more strongly). Across a dataset, weighted voting improves accuracy when it gains more correct winners than it loses.</li>
+<li><strong>Finite asymptotic ceiling:</strong> Accuracy does <em>not</em> climb indefinitely with <span class="math inline">\(N\)</span>—it saturates at the Theorem 2 limit (matching Majority Voting’s <code>~46.5%</code> plateau past <code>N=256</code> on Slide 42).</li>
+<li><strong>Breaking the ceiling:</strong> Further gains require improving either the reward model <span class="math inline">\(v\)</span> or the generator distribution <span class="math inline">\(g\)</span>.</li>
+</ol>
+<hr>
+</section>
+</section>
+<section id="sequential-refinement-why-feedback-noise-matters" class="level2">
+<h2 class="anchored" data-anchor-id="sequential-refinement-why-feedback-noise-matters">2. Sequential Refinement: Why Feedback Noise Matters</h2>
+<p>Instead of independent parallel draws, <strong>sequential refinement</strong> feeds each attempt—optionally paired with feedback <span class="math inline">\(F(y^{(i)})\)</span>—back into the generator (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=48">slides, pp.&nbsp;48–50</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=3212s">53:32–55:52</a>):</p>
+<p><span class="math display">\[
+y^{(i+1)} \sim g\!\big(x,\, y^{(i)},\, F(y^{(i)})\big).
+\]</span></p>
+<ul>
+<li><strong>Extrinsic feedback (new external information enters the loop, <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=51">slides, pp.&nbsp;51–55</a>):</strong> Works well when feedback is accurate, specific, and localizes errors:
+<ul>
+<li><strong>Unit tests (<code>Self-Debugging</code>, <a href="https://arxiv.org/abs/2304.05128">Chen et al., 2023</a>, Table 1(b) / Slide 52):</strong> On <strong><code>MBPP</code></strong> code generation (<code>&lt;= 10</code> refinement turns; note Slide 52 shows a C++-to-Python prompt illustration beside the <code>MBPP</code> results table), <code>Codex (n=10)</code> scores <code>72.2%</code>, <code>Simple</code> feedback <code>73.6%</code>, <code>Unit Tests (UT)</code> <strong><code>75.2%</code></strong>, and <code>UT + Explanation</code> <strong><code>75.6%</code></strong>.</li>
+<li><strong>Formal program verifiers (<code>AlphaVerus</code>, Aggarwal et al., 2024, Slides 53–54):</strong> On <code>HumanEval-Verus</code>, pure parallel sampling plateaus near <code>~0.27</code> from <code>128</code> to <code>512</code> generations; switching to verifier-guided refinement after <code>256</code> breaks the plateau and reaches <strong><code>~0.33</code></strong>.</li>
+</ul></li>
+<li><strong>Intrinsic feedback (self-critique with no external signal, <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=56">slides, pp.&nbsp;56–58</a>):</strong> Can help on easily checkable surface constraints (e.g., counting <code>9</code> vs.&nbsp;<code>10</code> citations), but degrades math accuracy in <a href="https://arxiv.org/abs/2310.01798">Huang et al.&nbsp;(2024)</a> (Slide 58): after <strong>two rounds</strong> on <code>GSM8K</code> with <code>GPT-3.5</code>, <code>74.7%</code> of answers do not change (including both unchanged right and unchanged wrong answers), <code>8.9%</code> change from one wrong answer to a <em>different</em> wrong answer, and <strong><code>8.8%</code> flip Correct → Incorrect vs.&nbsp;only <code>7.6%</code> Incorrect → Correct</strong> (<code>-1.2</code> pts net).</li>
+</ul>
+<section id="mathematical-intuition-the-taylorswift-toy-model-slide-59-63126509" class="level3">
+<h3 class="anchored" data-anchor-id="mathematical-intuition-the-taylorswift-toy-model-slide-59-63126509">Mathematical Intuition: The <code>"TAYLORSWIFT"</code> Toy Model (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=59">Slide 59</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=3792s">63:12–65:09</a>)</h3>
+<p>Slide 59 (NeurIPS 2024 LLM Inference Tutorial) illustrates how feedback noise limits refinement using a unigram generator tasked with producing the <code>11</code>-character string <code>"TAYLORSWIFT"</code>, with per-position feedback flagging incorrect letters (possibly with noise). In our constructed reproduction below, we specify a uniform distribution over <span class="math inline">\(|V|=26\)</span> letters and independent symmetric bit-flip feedback noise <span class="math inline">\(p\)</span> (recording current-sequence accuracy for refinement and running best over independent draws for Best-of-N).</p>
+<p>Under this construction, each position forms a 2-state Markov chain: a <strong>correct</strong> letter is falsely flagged and replaced by a wrong letter with probability <span class="math inline">\(p \cdot \frac{|V|-1}{|V|} = \frac{25}{26}p\)</span>, while a <strong>wrong</strong> letter is flagged and fixed with probability <span class="math inline">\((1-p) \cdot \frac{1}{|V|} = \frac{1-p}{26}\)</span>. Conditional on resampling, there are <code>25</code> wrong letters vs.&nbsp;<code>1</code> right letter (<code>25:1</code>), so the full-step break-to-fix transition ratio is <span class="math inline">\(\frac{25p}{1-p}\)</span> (<code>0.253</code> at <span class="math inline">\(p=0.01\)</span>). Balancing transition flows yields the closed-form stationary expected correct count:</p>
+<p><span class="math display">\[
+\mathbb{E}[\text{correct}] \;=\; L \cdot \frac{(1-p)/|V|}{(1-p)/|V| + (|V|-1)p/|V|} \;=\; \frac{L(1-p)}{1 + (|V|-2)p} \;=\; \frac{11(1-p)}{1 + 24p}.
+\]</span></p>
+<p>Even <strong><code>p = 0.01</code> (<code>1%</code> noise)</strong> cuts the stationary mean by <strong><code>20.2%</code></strong> (<code>11.00 → 8.78</code> exact; <code>8.82</code> in <code>200</code>-trial Monte Carlo, still well above <code>300</code>-draw Best-of-N’s <code>3.04</code>, though unlimited Best-of-N draws with an oracle scorer eventually reach <code>11</code>), while <code>p = 0.40</code> collapses to <code>0.62</code> (<code>0.66</code> MC). While this toy chain does not prove the exact failure mechanism inside GPT-3.5, it makes concrete why noisy feedback caps or reverses sequential refinement.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><a href="anlp22-assets/theorem2-marginalization-and-refinement-noise.png" class="lightbox" data-gallery="quarto-lightbox-gallery-3" title="Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Two constructed mathematical demonstrations (seed=2026). Left: 3-answer Theorem 2 + reward-hacking demo (2,000 trials) where Majority Voting falls to 0.55% (limit 0%), Best-of-N peaks at 89.4% (N=8) then collapses to 0.6% from a 1% overall v=0.99 spike, and Weighted Voting reaches 99.65% at N=512 (limit 100%). Right: constructed unigram refinement model (L=11, uniform |V|=26, 200 trials, empirical 10th-90th percentile bands) tracking current-sequence accuracy for refinement and running best for Best-of-N, matching the exact Markov steady state 11(1-p)/(1+24p)."><img src="anlp22-assets/theorem2-marginalization-and-refinement-noise.png" class="img-fluid figure-img" alt="Two-panel constructed mathematical demonstration titled Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Left panel simulates a 3-answer problem across N=1 to 512 (2,000 trials, seed=2026): Majority Voting falls from 34.8% to 0.55% (limit 0%) because a trap answer has higher generator probability (0.45 vs 0.35); Best-of-N peaks at 89.4% at N=8 then reward-hacks to 0.6% by N=512 from a 1% overall v=0.99 false-positive spike; Weighted Voting reaches 99.65% at N=512 (limit 100%, dipping slightly from 56.9% at N=2 to 55.3% at N=4) because expected clipped v*g favors the correct answer (0.2729 vs 0.2070). Right panel simulates the 11-character uniform unigram refinement model over 300 generations (200 trials, 10th-90th percentile bands): current-sequence noise-free refinement reaches 11.00, 1% noise caps at 8.82 (exact Markov 8.78), 300-draw Best-of-N running best reaches 3.04, and 40% noise collapses to 0.66."></a></p>
+<figcaption>Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Two constructed mathematical demonstrations (seed=2026). Left: 3-answer Theorem 2 + reward-hacking demo (2,000 trials) where Majority Voting falls to 0.55% (limit 0%), Best-of-N peaks at 89.4% (N=8) then collapses to 0.6% from a 1% overall v=0.99 spike, and Weighted Voting reaches 99.65% at N=512 (limit 100%). Right: constructed unigram refinement model (L=11, uniform |V|=26, 200 trials, empirical 10th-90th percentile bands) tracking current-sequence accuracy for refinement and running best for Best-of-N, matching the exact Markov steady state 11(1-p)/(1+24p).</figcaption>
+</figure>
+</div>
+<hr>
+</section>
+</section>
+<section id="inference-scaling-laws-smaller-model-more-samples-vs.-larger-model" class="level2">
+<h2 class="anchored" data-anchor-id="inference-scaling-laws-smaller-model-more-samples-vs.-larger-model">3. Inference Scaling Laws: Smaller Model + More Samples vs.&nbsp;Larger Model</h2>
+<p>Total inference compute depends on both <strong>model size</strong> and <strong>generated tokens</strong> (<a href="https://arxiv.org/abs/2408.00724">Wu et al., 2024</a>; <a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=61">slides, pp.&nbsp;61–64</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4052s">67:32–70:47</a>). On Slide 64 (<code>GSM8K</code> test error vs.&nbsp;inference FLOPs per question for weighted voting across <code>410M</code>, <code>1.4B</code>, <code>2.8B</code>, <code>6.9B</code>, and <code>12B</code> Pythia-family models), three marked compute-optimal regimes illustrate the trade-off:</p>
+<ul>
+<li>At the low marked budget (<code>~10 × 10¹¹</code> FLOPs/question), <strong><code>410M</code></strong> is compute-optimal.</li>
+<li>At the intermediate marked budget (<code>~140 × 10¹¹</code> FLOPs/question), sampling more solutions with <strong><code>2.8B</code></strong> beats calling <code>6.9B</code> or <code>12B</code> fewer times.</li>
+<li>At the high marked budget (<code>~2048 × 10¹¹</code> FLOPs/question), <strong><code>12B</code></strong> achieves the lowest error.</li>
+</ul>
+<hr>
+</section>
+<section id="generating-longer-outputs-long-cot-reasoning-length-control" class="level2">
+<h2 class="anchored" data-anchor-id="generating-longer-outputs-long-cot-reasoning-length-control">4. Generating Longer Outputs: Long CoT Reasoning &amp; Length Control</h2>
+<p>Instead of hand-coding external search or refinement loops, <strong>reasoning models</strong> train a single policy <span class="math inline">\(p_\theta(y, z \mid x)\)</span> to generate an extended internal thought <span class="math inline">\(z\)</span> before final output <span class="math inline">\(y\)</span>, effectively learning search inside one trace (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=66">slides, pp.&nbsp;66–69</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4372s">72:52–76:06</a>):</p>
+<ul>
+<li><strong>RL-emergent search (<code>DeepSeek-R1-Zero</code>, <a href="https://arxiv.org/abs/2501.12948">DeepSeek-AI, 2025</a>, Slides 67–69):</strong> Over <code>10,400</code> RL steps with verifiable final rewards, average response length on <strong>training prompts</strong> rises from visually <code>~500</code> to <code>~14,000</code> <strong>tokens</strong> (note the rollout length cap was also raised around step <code>8,200</code>), alongside <strong>AIME 2024</strong> accuracy reaching <code>77.9%</code> <code>pass@1</code> and <code>86.7%</code> <code>Cons@16</code>. Slide 69 (Weihua Du) catalogs six recurring trace patterns: <em>uncertainty</em> (<code>"Wait..."</code>), <em>branching/backtracking/retrying</em>, <em>verification</em>, <em>key points</em>, <em>clarification</em>, and <em>synthesis</em>.</li>
+<li><strong>Test-time budget forcing (<code>s1</code>, <a href="https://arxiv.org/abs/2501.19393">Muennighoff et al., 2025</a>; Slide 70; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4632s">77:12–77:35</a>):</strong> Enforces a test-time token budget without retraining by replacing end-of-thought delimiters with <code>"Wait"</code> (to extend reasoning) or injecting <code>"Final answer"</code> (to stop early), scaling <code>s1-32B</code> on <code>MATH500</code>, <code>AIME24</code>, and <code>GPQA Diamond</code>.</li>
+<li><strong>RL-trained length control (<code>L1</code>, <a href="https://arxiv.org/abs/2503.04697">Aggarwal &amp; Welleck, 2025</a>; Slides 71–72; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4687s">78:07–78:45</a>):</strong> Conditions the prompt on an explicit token budget (evaluated at requested budgets <code>512</code>, <code>1,024</code>, <code>2,048</code>, and <code>3,600</code> tokens) and optimizes an RL reward combining <strong>correctness</strong> with a <strong>length-constraint penalty</strong> (<code>L1-Exact</code> and <code>L1-Max</code>). On Slide 72 (plotting pass rate against <strong>tokens used</strong>), both <code>L1-Max</code> and <code>L1-Exact</code> outperform <code>s1</code> budget forcing across comparable token counts—consistent with the policy learning to pace its reasoning inside the requested budget rather than facing abrupt test-time truncation.</li>
+</ul>
+<hr>
+</section>
+<section id="key-takeaways-slide-73-79137937" class="level2">
+<h2 class="anchored" data-anchor-id="key-takeaways-slide-73-79137937">Key Takeaways (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=73">Slide 73</a>; <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4753s">79:13–79:37</a>)</h2>
+<ul>
+<li><strong>Aggregation depends on answer ranking under <span class="math inline">\(v \cdot g\)</span>:</strong> <code>Best-of-N</code> exploits false positives when <span class="math inline">\(v\)</span> is imperfect (<code>Cobbe et al.</code> dips past <code>N=400</code>), while unweighted <code>Voting</code> saturates at <span class="math inline">\(g\)</span>’s modal answer; <strong><code>Weighted Voting</code></strong> marginalizes <span class="math inline">\(v \cdot g\)</span> (Wu et al.&nbsp;Theorem 2), reaching <code>52.45%</code> at <code>N=1024</code> on <code>MATH500</code> (<code>+6.14</code> pts over <code>Best-of-N</code>).</li>
+<li><strong>Feedback noise decides sequential refinement:</strong> Extrinsic feedback improves <code>MBPP</code> (<code>Self-Debugging</code>: <code>72.2%</code> to <code>75.2%</code> with unit tests and <code>75.6%</code> with <code>UT + Expl.</code>) and breaks <code>AlphaVerus</code>’s parallel plateau (<code>~27%</code> to <code>~33%</code>), whereas two rounds of intrinsic self-critique drop GSM8K GPT-3.5 accuracy by <code>-1.2</code> pts.</li>
+<li><strong>Inference compute trades model size against tokens:</strong> On GSM8K weighted voting (<code>Wu et al.</code>), calling a <code>2.8B</code> model more times beats calling <code>6.9B</code> or <code>12B</code> fewer times at the marked intermediate FLOP budget.</li>
+<li><strong>RL-trained length control beats heuristic truncation:</strong> Long-CoT RL internalizes search patterns (and still stacks with <code>Cons@16</code> to <code>86.7%</code> on AIME 2024), while <code>L1</code> outperforms <code>s1</code> budget forcing across comparable token usage.</li>
+</ul>
+</section>
+<section id="primary-sources" class="level2">
+<h2 class="anchored" data-anchor-id="primary-sources">Primary Sources</h2>
+<ul>
+<li><strong>Lecture slides:</strong> Sean Welleck, <em>CS11-711 Advanced NLP (Fall 2025) — Lecture 22: Advanced Inference Strategies</em> (<a href="https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf">PDF, 74 pp.</a>)</li>
+<li><strong>Lecture recording:</strong> <a href="https://www.youtube.com/watch?v=VZ0Ziax674Y">CMU Advanced NLP Fall 2025 (22): Test-Time Scaling Strategies (YouTube, <code>79m43s</code>)</a></li>
+<li><strong>Main reading:</strong> Welleck et al.&nbsp;(2024), <a href="https://arxiv.org/abs/2406.16838"><em>From Decoding to Meta-Generation: Inference-time Algorithms for Large Language Models</em></a> (Sections 4–7)</li>
+<li><strong>Additional references cited in lecture:</strong> Cobbe et al.&nbsp;(2021), <a href="https://arxiv.org/abs/2110.14168"><em>GSM8K Verifiers</em></a>; Chen et al.&nbsp;(2023), <a href="https://arxiv.org/abs/2304.05128"><em>Teaching Large Language Models to Self-Debug</em></a>; Lightman et al.&nbsp;(2023), <a href="https://arxiv.org/abs/2305.20050"><em>Let’s Verify Step by Step</em></a>; Sun et al.&nbsp;(2024), <a href="https://arxiv.org/abs/2403.09472"><em>Easy-to-Hard Generalization: Scalable Alignment Beyond Human Supervision</em></a>; Wu et al.&nbsp;(2024), <a href="https://arxiv.org/abs/2408.00724"><em>Inference Scaling Laws</em></a>; Huang et al.&nbsp;(2024), <a href="https://arxiv.org/abs/2310.01798"><em>LLMs Cannot Self-Correct Reasoning Yet</em></a>; DeepSeek-AI (2025), <a href="https://arxiv.org/abs/2501.12948"><em>DeepSeek-R1</em></a>; Muennighoff et al.&nbsp;(2025), <a href="https://arxiv.org/abs/2501.19393"><em>s1: Simple Test-Time Scaling</em></a>; Aggarwal &amp; Welleck (2025), <a href="https://arxiv.org/abs/2503.04697"><em>L1: Controlling How Long A Reasoning Model Thinks With RL</em></a></li>
+</ul>
+
+
+<!-- -->
+
+<nav class="reader-links" aria-label="Stay connected with Chao">
+  <p class="reader-links-eyebrow">Beyond the blog</p>
+  <p class="reader-links-title">Stay connected with Chao</p>
+  <p class="reader-links-intro">Follow my ideas, say hello, or explore what I’m building.</p>
+  <div class="reader-links-items">
+    <a class="reader-card reader-card-x" href="https://x.com/ickma2311" target="_blank" rel="noopener noreferrer">
+      <span class="reader-card-icon" aria-hidden="true"><svg viewbox="0 0 24 24" fill="currentColor"><path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l8.2-9.4L.8 2h6.5l5.8 7.6L18.9 2Zm-1.1 18h1.7L6.4 3.9H4.6L17.8 20Z"></path></svg></span>
+      <span class="reader-card-arrow" aria-hidden="true">↗</span>
+      <span class="reader-card-name">X / Twitter</span>
+      <span class="reader-card-description">Notes, ideas &amp; things I’m learning.</span>
+      <span class="reader-card-action">Follow @ickma2311</span>
+    </a>
+    <a class="reader-card reader-card-linkedin" href="https://www.linkedin.com/in/chao-ma-929839241/" target="_blank" rel="noopener noreferrer">
+      <span class="reader-card-icon" aria-hidden="true"><svg viewbox="0 0 24 24" fill="currentColor"><path d="M20.45 2H3.55C2.69 2 2 2.68 2 3.52v16.96c0 .84.69 1.52 1.55 1.52h16.9c.86 0 1.55-.68 1.55-1.52V3.52c0-.84-.69-1.52-1.55-1.52ZM7.93 18.75H4.98V9.2h2.95v9.55ZM6.45 7.89a1.71 1.71 0 1 1 0-3.42 1.71 1.71 0 0 1 0 3.42Zm12.3 10.86H15.8V14.1c0-1.11-.02-2.54-1.55-2.54-1.55 0-1.79 1.21-1.79 2.46v4.73H9.51V9.2h2.83v1.3h.04c.39-.74 1.36-1.52 2.79-1.52 2.98 0 3.58 1.96 3.58 4.5v5.27Z"></path></svg></span>
+      <span class="reader-card-arrow" aria-hidden="true">↗</span>
+      <span class="reader-card-name">LinkedIn</span>
+      <span class="reader-card-description">Let’s connect over AI, learning &amp; work.</span>
+      <span class="reader-card-action">Connect with me</span>
+    </a>
+    <a class="reader-card reader-card-daily" href="https://dailychat.net/" target="_blank" rel="noopener">
+      <span class="reader-card-icon" aria-hidden="true"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"></path><path d="m13 7-4 5h4l-2 3 5-5h-4l1-3Z"></path></svg></span>
+      <span class="reader-card-arrow" aria-hidden="true">↗</span>
+      <span class="reader-card-name">DailyChat</span>
+      <span class="reader-card-description">Your quick read on AI &amp; tech.</span>
+      <span class="reader-card-action">Explore DailyChat</span>
+    </a>
+  </div>
+</nav>
+
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+    const viewSource = window.document.getElementById('quarto-view-source') ||
+                       window.document.getElementById('quarto-code-tools-source');
+    if (viewSource) {
+      const sourceUrl = viewSource.getAttribute("data-quarto-source-url");
+      viewSource.addEventListener("click", function(e) {
+        if (sourceUrl) {
+          // rstudio viewer pane
+          if (/\bcapabilities=\b/.test(window.location)) {
+            window.open(sourceUrl);
+          } else {
+            window.location.href = sourceUrl;
+          }
+        } else {
+          const modal = new bootstrap.Modal(document.getElementById('quarto-embedded-source-code-modal'));
+          modal.show();
+        }
+        return false;
+      });
+    }
+    function toggleCodeHandler(show) {
+      return function(e) {
+        const detailsSrc = window.document.querySelectorAll(".cell > details > .sourceCode");
+        for (let i=0; i<detailsSrc.length; i++) {
+          const details = detailsSrc[i].parentElement;
+          if (show) {
+            details.open = true;
+          } else {
+            details.removeAttribute("open");
+          }
+        }
+        const cellCodeDivs = window.document.querySelectorAll(".cell > .sourceCode");
+        const fromCls = show ? "hidden" : "unhidden";
+        const toCls = show ? "unhidden" : "hidden";
+        for (let i=0; i<cellCodeDivs.length; i++) {
+          const codeDiv = cellCodeDivs[i];
+          if (codeDiv.classList.contains(fromCls)) {
+            codeDiv.classList.remove(fromCls);
+            codeDiv.classList.add(toCls);
+          } 
+        }
+        return false;
+      }
+    }
+    const hideAllCode = window.document.getElementById("quarto-hide-all-code");
+    if (hideAllCode) {
+      hideAllCode.addEventListener("click", toggleCodeHandler(false));
+    }
+    const showAllCode = window.document.getElementById("quarto-show-all-code");
+    if (showAllCode) {
+      showAllCode.addEventListener("click", toggleCodeHandler(true));
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/ickma2311\.github\.io");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<input type="hidden" id="giscus-base-theme" value="light">
+<input type="hidden" id="giscus-alt-theme" value="light">
+<script>
+  function loadGiscus() {
+    // Function to get the theme based on body class
+    const getTheme = () => {
+      let baseTheme = document.getElementById('giscus-base-theme').value;
+      let altTheme = document.getElementById('giscus-alt-theme').value;
+      return document.body.classList.contains('quarto-dark') ? altTheme : baseTheme;
+    };
+    const script = document.createElement("script");
+    script.src = "https://giscus.app/client.js";
+    script.async = true;
+    script.dataset.repo = "ickma2311/ickma2311.github.io";
+    script.dataset.repoId = "R_kgDOOzbaAg";
+    script.dataset.category = "Comments";
+    script.dataset.categoryId = "DIC_kwDOOzbaAs4CxPFj";
+    script.dataset.mapping = "pathname";
+    script.dataset.reactionsEnabled = "1";
+    script.dataset.emitMetadata = "0";
+    script.dataset.inputPosition = "top";
+    script.dataset.theme = getTheme();
+    script.dataset.lang = "en";
+    script.crossOrigin = "anonymous";
+    // Append the script to the desired div instead of at the end of the body
+    document.getElementById("quarto-content").appendChild(script);
+  }
+  loadGiscus();
+</script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> "Test-Time Compute Scales Three Ways—Sample, Refine, or Think Longer"</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="an">subtitle:</span><span class="co"> "CMU Advanced NLP · Lecture 22: Advanced Inference Strategies"</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="an">author:</span><span class="co"> "Chao Ma"</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="an">date:</span><span class="co"> "2026-12-16"</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="an">categories:</span><span class="co"> [NLP, Test-Time Compute, Best-of-N, Self-Consistency, Reasoning Models, DeepSeek-R1, L1]</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="an">description:</span><span class="co"> "How test-time compute scales language model accuracy through parallel aggregation (Best-of-N, Majority Voting, Weighted Voting, and Wu et al. Theorem 2), sequential refinement (extrinsic vs. noisy intrinsic feedback), inference scaling laws, and length-controlled long chain-of-thought reasoning models."</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="an">toc:</span><span class="co"> true</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="an">lightbox:</span><span class="co"> true</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="an">format:</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="co">  html:</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="co">    code-fold: false</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="co">    include-in-header:</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="co">      text: |</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="co">        &lt;style&gt;</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="co">        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="co">        main p, main li { overflow-wrap:anywhere; }</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="co">        &lt;/style&gt;</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="an">execute:</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="co">  enabled: false</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="an">image:</span><span class="co"> anlp22-assets/test-time-scaling-taxonomy.png</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a><span class="an">resources:</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="co">  - anlp22-assets/create_figures.py</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a><span class="co">  - anlp22-assets/manifest.json</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;</span><span class="kw">iframe</span><span class="ot"> width</span><span class="op">=</span><span class="st">"100%"</span><span class="ot"> height</span><span class="op">=</span><span class="st">"500"</span><span class="ot"> src</span><span class="op">=</span><span class="st">"https://www.youtube.com/embed/VZ0Ziax674Y"</span><span class="ot"> title</span><span class="op">=</span><span class="st">"CMU Advanced NLP Fall 2025 (22): Test-Time Scaling Strategies"</span><span class="ot"> frameborder</span><span class="op">=</span><span class="st">"0"</span><span class="ot"> allowfullscreen</span><span class="dt">&gt;&lt;/</span><span class="kw">iframe</span><span class="dt">&gt;</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>Pretraining and post-training are no longer the only levers for capability: spending extra **test-time compute** during inference defines a third scaling axis ([slides, pp. 2–11](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=2)). Sean Welleck's Lecture 22 (Class #26 on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), November 20, 2025; [slides PDF, 74 pp.](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf); [Fall 2025 recording on YouTube](https://www.youtube.com/watch?v=VZ0Ziax674Y), `79m43s`) splits test-time scaling into two families—**generating multiple times** (parallel sampling, refinement, and inference scaling laws) and **generating longer outputs** (long chain-of-thought RL and length control)—summarized on <span class="co">[</span><span class="ot">slide, p. 73</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=73)</span> (<span class="co">[</span><span class="ot">79:13–79:37</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4753s)</span>).</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a><span class="al">![Test-Time Compute: Sample, Refine, or Think Longer. Three panels contrast parallel aggregation (Best-of-N vs. Majority and Weighted Voting), sequential refinement (extrinsic verifiers vs. noisy intrinsic self-critique), and long-CoT RL with s1 budget forcing and L1 length control.](anlp22-assets/test-time-scaling-taxonomy.png)</span>{fig-alt="Three-panel diagram titled Test-Time Compute: Sample, Refine, or Think Longer. Panel 1 Sample Many shows Weighted Voting exceeding Best-of-N on MATH500 (Sun et al. N=1024: 52.45% vs 46.53% Majority and 46.31% Best-of-N), Lightman et al. PRM 78.2% vs ORM 72.4% at N=1860, and Cobbe et al. reward hacking peaking near 39.6% at N=400 before dropping to 37.2% by N=3,200. Panel 2 Refine Sequentially diagrams the draft-check-revise loop, contrasting extrinsic wins (MBPP Self-Debugging 72.2% to 75.6% with unit tests plus explanation; AlphaVerus ~27% to ~33%) against noisy intrinsic critique on GSM8K GPT-3.5 (-1.2 pts net across 2 rounds: 8.8% Correct to Wrong vs 7.6% Fixed). Panel 3 Think Longer covers long-CoT RL search, DeepSeek-R1-Zero AIME 2024 scaling (77.9% pass@1 to 86.7% Cons@16), s1 budget forcing, and L1 RL length control across 512 to 3,600 requested tokens."}</span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="fu">## 1. Parallel Meta-Generation: Best-of-N, Voting, and Weighted Voting</span></span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>Standard decoding calls a generator $G(\cdot \mid x)$ once; **meta-generation algorithms** draw multiple candidates $y^{(1)}, \dots, y^{(N)} \overset{\text{iid}}{\sim} G(\cdot \mid x)$ and aggregate them via $\hat{y} = h(y^{(1)}, \dots, y^{(N)})$ (<span class="co">[</span><span class="ot">Welleck et al., 2024</span><span class="co">](https://arxiv.org/abs/2406.16838)</span>; <span class="co">[</span><span class="ot">slides, pp. 13–15</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=13)</span>). Let $a(y^{(i)})$ denote the final extracted answer from candidate trace $y^{(i)}$.</span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a><span class="fu">### Best-of-N and Verifier Quality</span></span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a>**Best-of-N** selects the single candidate with the highest reward-model (verifier) score $v(y) \in \mathbb{R}$, approximating the maximum true reward over the generator's support (<span class="co">[</span><span class="ot">slides, pp. 16–27</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=16)</span>; <span class="co">[</span><span class="ot">14:42–36:10</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=882s)</span>):</span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>\text{Best-of-}N = \arg\max_{y \in <span class="sc">\{</span>y^{(1)}, \dots, y^{(N)}<span class="sc">\}</span>} v(y) \;\approx\; \arg\max_{y \in \operatorname{supp}(G(\cdot\mid x))} v(y) \;\approx\; \arg\max_{y \in \operatorname{supp}(G(\cdot\mid x))} R(y).</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Oracle verifier ceiling ([Brown et al., 2024](https://arxiv.org/abs/2407.21787); [slides, pp. 18–19](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=18); [16:18](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=978s)):** With a perfect oracle on <span class="in">`MATH`</span>, coverage (<span class="in">`At least 1 correct`</span>) climbs dramatically as $N$ grows from <span class="in">`1`</span> to <span class="in">`10⁴`</span>—approaching <span class="in">`~0.98`</span> for <span class="in">`Llama-3-70B-Instruct`</span>, <span class="in">`Llama-3-8B-Instruct`</span>, and <span class="in">`Gemma-7B`</span>—and real perfect verifiers exist in formal theorem proving (<span class="in">`Draft, Sketch, and Prove`</span>, Jiang et al., 2023 on <span class="in">`MiniF2F`</span> out of <span class="in">`488`</span> problems).</span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Over-optimization / reward hacking ([Cobbe et al., 2021](https://arxiv.org/abs/2110.14168); [slides, pp. 27–28](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=27); [35:27–36:04](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2127s)):** Because a learned verifier $v(y)$ only approximates $R(y)$, maximizing $v$ over too many samples exploits false positives. On Slide 28, GSM8K solve rate rises from `~34.7%` at `N=25` to a peak near **`~39.6%` at `N=400`**, then **drops to `~37.2%` by `N=3,200`**.</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Stronger verifiers ([slides, pp. 29–34](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=29); [37:19](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2239s)):**</span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span>**Process Reward Models (`PRM`, Lightman et al., 2023, Slide 31):** Scoring intermediate steps instead of only final outcomes lifts `MATH` Best-of-`1860` solve rate to **`78.2%`** (`PRM`) vs. **`72.4%`** (`ORM`) and **`69.6%`** (<span class="in">`Majority Voting`</span>).</span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span>**Generative / CoT Reward Models (`GenRM-CoT`, Zhang et al., 2025, Slides 32–34):** Letting the verifier itself generate chain-of-thought rationales—and scaling evaluation compute via <span class="in">`MajVote@K`</span> across <span class="in">`K = 1..32`</span> rationales on GSM8K Best-of-<span class="in">`16`</span> (<span class="in">`Gemma-2B/7B/9B`</span>)—dips slightly below greedy <span class="in">`GenRM-CoT`</span> at <span class="in">`K=1`</span> across all three sizes, then outperforms greedy <span class="in">`GenRM-CoT`</span> for <span class="in">`K ≥ 2`</span> and beats <span class="in">`LLM-as-a-Judge`</span> at every <span class="in">`K`</span>.</span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a><span class="fu">### Voting (`Self-Consistency`) and Weighted Voting</span></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a>When distinct reasoning traces map to an equivalence class of final answers $a(y^{(i)})$, **Majority Voting** requires no verifier, while **Weighted Voting** weights each vote by $v(y^{(i)})$ (<span class="co">[</span><span class="ot">slides, pp. 35–42</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=35)</span>; <span class="co">[</span><span class="ot">44:32–50:47</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2672s)</span>):</span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a>\hat{a}_{\text{vote}} = \arg\max_a \sum_{i=1}^{N} \mathbf{1}<span class="sc">\!</span>\big<span class="co">[</span><span class="ot">a(y^{(i)}) = a\big</span><span class="co">]</span>, \qquad</span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a>\hat{a}_{\text{w-vote}} = \arg\max_a \sum_{i=1}^{N} v<span class="sc">\!</span>\big(y^{(i)}\big)\, \mathbf{1}<span class="sc">\!</span>\big<span class="co">[</span><span class="ot">a(y^{(i)}) = a\big</span><span class="co">]</span>.</span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Beats log-likelihood scoring (`Minerva 62B` on `MATH`, Slide 38):** Greedy `pass1 T=0.0` gets **`26.5%`**, sampling `pass1 T=0.6` gets **`21.8%`**, `Log-likelihood 1@k` gets **`23.8%`**, and **`Majority Voting 1@k`** jumps to **`42.0%`**.</span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Stacks on long-CoT RL models (`DeepSeek-R1-Zero` on `AIME 2024`, Slide 39; [49:10](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=2950s)):** Even on `DeepSeek-R1-Zero`, `Cons@16` (`voting@16`) lifts AIME 2024 accuracy cleanly above `pass@1` across training (reaching **`86.7%`** <span class="in">`Cons@16`</span> vs. <span class="in">`77.9%`</span> <span class="in">`pass@1`</span> at <span class="in">`10,400`</span> steps).</span>
+<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Weighted Voting beats both unweighted Voting and Best-of-N (`Sun et al., 2024`, [arXiv:2403.09472](https://arxiv.org/abs/2403.09472), Fig. 4 / Slide 42; `Zhang et al., 2025`, Slide 41):** On `MATH500` with a `34B` generator and `34B` outcome-and-process reward model (Slide 42), `Weighted Voting` climbs from `23.26%` (`N=1`) to **`52.45%`** (`N=1024`), outperforming `Majority Voting` (`46.53%`, `+5.92` pts) and `Best-of-N` (`46.31%`, `+6.14` pts, peaking at `46.37%` at `N=512`). Similarly, on Slide 41 (`Zhang et al., 2025`), `SC + GenRM-CoT` matches `SC + Disc RM` (`N=32`) with **`2.5×`** fewer samples.</span>
+<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a><span class="al">![Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left: central estimates from Sun et al. (2024, arXiv:2403.09472 Fig. 4; Slide 42) for a 34B generator + 34B verifier on MATH500 across N=1 to 1024 on a base-2 log axis (omitting the paper's variability bands). Right: verbatim GSM8K GPT-3.5 two-round intrinsic self-correction shares from Huang et al. (2024; Slide 58) on a zero-baseline bar chart summing to 100.0%.](anlp22-assets/parallel-aggregation-and-self-correction.png)</span>{fig-alt="Two-panel published benchmark chart titled Weighted Voting Beats Best-of-N by +6.1 Pts on MATH500; Intrinsic Self-Correction Hurts GSM8K. Left panel plots central estimates from Sun et al. 2024 Figure 4 (34B generator plus 34B verifier on MATH500) on a base-2 log x-axis from N=1 to 1024: Weighted Voting rises from 23.26% to 52.45%, Majority Voting plateaus at 46.53%, and Best-of-N peaks at 46.37% at N=512 before edging to 46.31% at N=1024. Right panel plots Huang et al. 2024 GSM8K GPT-3.5 two-round intrinsic self-correction shares on a zero-baseline bar chart summing to 100.0%: 74.7% No Change, 8.8% Correct to Incorrect, 7.6% Incorrect to Correct, and 8.9% Incorrect to Incorrect (changed to a different wrong answer), giving a net -1.2 percentage point drop."}</span>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a><span class="fu">### What Voting Actually Computes: Wu et al. Theorem 2 ([Slides 43–46](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=43); [51:15–53:13](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=3075s))</span></span>
+<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a>When i.i.d. candidates $(z^{(i)}, a^{(i)}) \sim g(\cdot \mid x)$ pair a reasoning chain $z$ with a final answer $a$ under an integrable verifier score $v(x, z, a)$, normalized weighted voting $\frac{1}{N}\sum_{i=1}^N v(x, z^{(i)}, a^{(i)})\mathbf{1}<span class="co">[</span><span class="ot">a^{(i)}=a</span><span class="co">]</span>$ **marginalizes out** $z$. Assuming each test example $x_i$ has a unique population maximizer $\arg\max_a \sum_z v(x_i, z, a)g(z, a \mid x_i)$ (so ties do not prevent convergence), the law of large numbers implies that as $N \to \infty$ over $M$ test examples $(x_i, a_i^*)$:</span>
+<span id="cb1-71"><a href="#cb1-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-72"><a href="#cb1-72" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-73"><a href="#cb1-73" aria-hidden="true" tabindex="-1"></a>\lim_{N \to \infty} \text{Acc}_{\text{w-vote}}(N) \;=\; \frac{1}{M} \sum_{i=1}^{M} \mathbf{1}<span class="sc">\!</span>\left<span class="co">[</span><span class="ot">a_i^* = \arg\max_a \sum_z v(x_i, z, a)\, g(z, a \mid x_i)\right</span><span class="co">]</span></span>
+<span id="cb1-74"><a href="#cb1-74" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-75"><a href="#cb1-75" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-76"><a href="#cb1-76" aria-hidden="true" tabindex="-1"></a>(with unweighted voting as the special case $v \equiv 1$). Three practical consequences follow (<span class="co">[</span><span class="ot">slides, pp. 44–46</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=44)</span>):</span>
+<span id="cb1-77"><a href="#cb1-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-78"><a href="#cb1-78" aria-hidden="true" tabindex="-1"></a><span class="ss">1. </span>**When weighted voting beats unweighted voting:** On a single problem, weighting wins when the **ranking of answers** under $\sum_z v \cdot g$ places $a_i^*$ above all wrong answers even if $g$ alone did not (weighting can *reduce* the absolute mass on $a_i^*$, as long as it suppresses leading wrong answers more strongly). Across a dataset, weighted voting improves accuracy when it gains more correct winners than it loses.</span>
+<span id="cb1-79"><a href="#cb1-79" aria-hidden="true" tabindex="-1"></a><span class="ss">2. </span>**Finite asymptotic ceiling:** Accuracy does *not* climb indefinitely with $N$—it saturates at the Theorem 2 limit (matching Majority Voting's <span class="in">`~46.5%`</span> plateau past <span class="in">`N=256`</span> on Slide 42).</span>
+<span id="cb1-80"><a href="#cb1-80" aria-hidden="true" tabindex="-1"></a><span class="ss">3. </span>**Breaking the ceiling:** Further gains require improving either the reward model $v$ or the generator distribution $g$.</span>
+<span id="cb1-81"><a href="#cb1-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-82"><a href="#cb1-82" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-83"><a href="#cb1-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-84"><a href="#cb1-84" aria-hidden="true" tabindex="-1"></a><span class="fu">## 2. Sequential Refinement: Why Feedback Noise Matters</span></span>
+<span id="cb1-85"><a href="#cb1-85" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-86"><a href="#cb1-86" aria-hidden="true" tabindex="-1"></a>Instead of independent parallel draws, **sequential refinement** feeds each attempt—optionally paired with feedback $F(y^{(i)})$—back into the generator (<span class="co">[</span><span class="ot">slides, pp. 48–50</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=48)</span>; <span class="co">[</span><span class="ot">53:32–55:52</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=3212s)</span>):</span>
+<span id="cb1-87"><a href="#cb1-87" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-88"><a href="#cb1-88" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-89"><a href="#cb1-89" aria-hidden="true" tabindex="-1"></a>y^{(i+1)} \sim g<span class="sc">\!</span>\big(x,\, y^{(i)},\, F(y^{(i)})\big).</span>
+<span id="cb1-90"><a href="#cb1-90" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-91"><a href="#cb1-91" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-92"><a href="#cb1-92" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Extrinsic feedback (new external information enters the loop, [slides, pp. 51–55](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=51)):** Works well when feedback is accurate, specific, and localizes errors:</span>
+<span id="cb1-93"><a href="#cb1-93" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span>**Unit tests (`Self-Debugging`, [Chen et al., 2023](https://arxiv.org/abs/2304.05128), Table 1(b) / Slide 52):** On **`MBPP`** code generation (`&lt;= 10` refinement turns; note Slide 52 shows a C++-to-Python prompt illustration beside the `MBPP` results table), `Codex (n=10)` scores `72.2%`, `Simple` feedback `73.6%`, `Unit Tests (UT)` **`75.2%`**, and `UT + Explanation` **`75.6%`**.</span>
+<span id="cb1-94"><a href="#cb1-94" aria-hidden="true" tabindex="-1"></a><span class="ss">  - </span>**Formal program verifiers (`AlphaVerus`, Aggarwal et al., 2024, Slides 53–54):** On `HumanEval-Verus`, pure parallel sampling plateaus near `~0.27` from `128` to `512` generations; switching to verifier-guided refinement after `256` breaks the plateau and reaches **`~0.33`**.</span>
+<span id="cb1-95"><a href="#cb1-95" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Intrinsic feedback (self-critique with no external signal, [slides, pp. 56–58](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=56)):** Can help on easily checkable surface constraints (e.g., counting `9` vs. `10` citations), but degrades math accuracy in [Huang et al. (2024)](https://arxiv.org/abs/2310.01798) (Slide 58): after **two rounds** on `GSM8K` with `GPT-3.5`, `74.7%` of answers do not change (including both unchanged right and unchanged wrong answers), `8.9%` change from one wrong answer to a *different* wrong answer, and **`8.8%` flip Correct → Incorrect vs. only `7.6%` Incorrect → Correct** (<span class="in">`-1.2`</span> pts net).</span>
+<span id="cb1-96"><a href="#cb1-96" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-97"><a href="#cb1-97" aria-hidden="true" tabindex="-1"></a><span class="fu">### Mathematical Intuition: The `"TAYLORSWIFT"` Toy Model ([Slide 59](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=59); [63:12–65:09](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=3792s))</span></span>
+<span id="cb1-98"><a href="#cb1-98" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-99"><a href="#cb1-99" aria-hidden="true" tabindex="-1"></a>Slide 59 (NeurIPS 2024 LLM Inference Tutorial) illustrates how feedback noise limits refinement using a unigram generator tasked with producing the <span class="in">`11`</span>-character string <span class="in">`"TAYLORSWIFT"`</span>, with per-position feedback flagging incorrect letters (possibly with noise). In our constructed reproduction below, we specify a uniform distribution over $|V|=26$ letters and independent symmetric bit-flip feedback noise $p$ (recording current-sequence accuracy for refinement and running best over independent draws for Best-of-N).</span>
+<span id="cb1-100"><a href="#cb1-100" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-101"><a href="#cb1-101" aria-hidden="true" tabindex="-1"></a>Under this construction, each position forms a 2-state Markov chain: a **correct** letter is falsely flagged and replaced by a wrong letter with probability $p \cdot \frac{|V|-1}{|V|} = \frac{25}{26}p$, while a **wrong** letter is flagged and fixed with probability $(1-p) \cdot \frac{1}{|V|} = \frac{1-p}{26}$. Conditional on resampling, there are <span class="in">`25`</span> wrong letters vs. <span class="in">`1`</span> right letter (<span class="in">`25:1`</span>), so the full-step break-to-fix transition ratio is $\frac{25p}{1-p}$ (<span class="in">`0.253`</span> at $p=0.01$). Balancing transition flows yields the closed-form stationary expected correct count:</span>
+<span id="cb1-102"><a href="#cb1-102" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-103"><a href="#cb1-103" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-104"><a href="#cb1-104" aria-hidden="true" tabindex="-1"></a>\mathbb{E}<span class="co">[</span><span class="ot">\text{correct}</span><span class="co">]</span> \;=\; L \cdot \frac{(1-p)/|V|}{(1-p)/|V| + (|V|-1)p/|V|} \;=\; \frac{L(1-p)}{1 + (|V|-2)p} \;=\; \frac{11(1-p)}{1 + 24p}.</span>
+<span id="cb1-105"><a href="#cb1-105" aria-hidden="true" tabindex="-1"></a>$$</span>
+<span id="cb1-106"><a href="#cb1-106" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-107"><a href="#cb1-107" aria-hidden="true" tabindex="-1"></a>Even **`p = 0.01` (`1%` noise)** cuts the stationary mean by **`20.2%`** (<span class="in">`11.00 → 8.78`</span> exact; <span class="in">`8.82`</span> in <span class="in">`200`</span>-trial Monte Carlo, still well above <span class="in">`300`</span>-draw Best-of-N's <span class="in">`3.04`</span>, though unlimited Best-of-N draws with an oracle scorer eventually reach <span class="in">`11`</span>), while <span class="in">`p = 0.40`</span> collapses to <span class="in">`0.62`</span> (<span class="in">`0.66`</span> MC). While this toy chain does not prove the exact failure mechanism inside GPT-3.5, it makes concrete why noisy feedback caps or reverses sequential refinement.</span>
+<span id="cb1-108"><a href="#cb1-108" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-109"><a href="#cb1-109" aria-hidden="true" tabindex="-1"></a><span class="al">![Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Two constructed mathematical demonstrations (seed=2026). Left: 3-answer Theorem 2 + reward-hacking demo (2,000 trials) where Majority Voting falls to 0.55% (limit 0%), Best-of-N peaks at 89.4% (N=8) then collapses to 0.6% from a 1% overall v=0.99 spike, and Weighted Voting reaches 99.65% at N=512 (limit 100%). Right: constructed unigram refinement model (L=11, uniform |V|=26, 200 trials, empirical 10th-90th percentile bands) tracking current-sequence accuracy for refinement and running best for Best-of-N, matching the exact Markov steady state 11(1-p)/(1+24p).](anlp22-assets/theorem2-marginalization-and-refinement-noise.png)</span>{fig-alt="Two-panel constructed mathematical demonstration titled Weighted Voting Converges to Sum of v*g; Feedback Noise Caps Sequential Refinement. Left panel simulates a 3-answer problem across N=1 to 512 (2,000 trials, seed=2026): Majority Voting falls from 34.8% to 0.55% (limit 0%) because a trap answer has higher generator probability (0.45 vs 0.35); Best-of-N peaks at 89.4% at N=8 then reward-hacks to 0.6% by N=512 from a 1% overall v=0.99 false-positive spike; Weighted Voting reaches 99.65% at N=512 (limit 100%, dipping slightly from 56.9% at N=2 to 55.3% at N=4) because expected clipped v*g favors the correct answer (0.2729 vs 0.2070). Right panel simulates the 11-character uniform unigram refinement model over 300 generations (200 trials, 10th-90th percentile bands): current-sequence noise-free refinement reaches 11.00, 1% noise caps at 8.82 (exact Markov 8.78), 300-draw Best-of-N running best reaches 3.04, and 40% noise collapses to 0.66."}</span>
+<span id="cb1-110"><a href="#cb1-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-111"><a href="#cb1-111" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-112"><a href="#cb1-112" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-113"><a href="#cb1-113" aria-hidden="true" tabindex="-1"></a><span class="fu">## 3. Inference Scaling Laws: Smaller Model + More Samples vs. Larger Model</span></span>
+<span id="cb1-114"><a href="#cb1-114" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-115"><a href="#cb1-115" aria-hidden="true" tabindex="-1"></a>Total inference compute depends on both **model size** and **generated tokens** (<span class="co">[</span><span class="ot">Wu et al., 2024</span><span class="co">](https://arxiv.org/abs/2408.00724)</span>; <span class="co">[</span><span class="ot">slides, pp. 61–64</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=61)</span>; <span class="co">[</span><span class="ot">67:32–70:47</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4052s)</span>). On Slide 64 (<span class="in">`GSM8K`</span> test error vs. inference FLOPs per question for weighted voting across <span class="in">`410M`</span>, <span class="in">`1.4B`</span>, <span class="in">`2.8B`</span>, <span class="in">`6.9B`</span>, and <span class="in">`12B`</span> Pythia-family models), three marked compute-optimal regimes illustrate the trade-off:</span>
+<span id="cb1-116"><a href="#cb1-116" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-117"><a href="#cb1-117" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>At the low marked budget (<span class="in">`~10 × 10¹¹`</span> FLOPs/question), **`410M`** is compute-optimal.</span>
+<span id="cb1-118"><a href="#cb1-118" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>At the intermediate marked budget (<span class="in">`~140 × 10¹¹`</span> FLOPs/question), sampling more solutions with **`2.8B`** beats calling <span class="in">`6.9B`</span> or <span class="in">`12B`</span> fewer times.</span>
+<span id="cb1-119"><a href="#cb1-119" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>At the high marked budget (<span class="in">`~2048 × 10¹¹`</span> FLOPs/question), **`12B`** achieves the lowest error.</span>
+<span id="cb1-120"><a href="#cb1-120" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-121"><a href="#cb1-121" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-122"><a href="#cb1-122" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-123"><a href="#cb1-123" aria-hidden="true" tabindex="-1"></a><span class="fu">## 4. Generating Longer Outputs: Long CoT Reasoning &amp; Length Control</span></span>
+<span id="cb1-124"><a href="#cb1-124" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-125"><a href="#cb1-125" aria-hidden="true" tabindex="-1"></a>Instead of hand-coding external search or refinement loops, **reasoning models** train a single policy $p_\theta(y, z \mid x)$ to generate an extended internal thought $z$ before final output $y$, effectively learning search inside one trace (<span class="co">[</span><span class="ot">slides, pp. 66–69</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=66)</span>; <span class="co">[</span><span class="ot">72:52–76:06</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4372s)</span>):</span>
+<span id="cb1-126"><a href="#cb1-126" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-127"><a href="#cb1-127" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**RL-emergent search (`DeepSeek-R1-Zero`, [DeepSeek-AI, 2025](https://arxiv.org/abs/2501.12948), Slides 67–69):** Over `10,400` RL steps with verifiable final rewards, average response length on **training prompts** rises from visually `~500` to `~14,000` **tokens** (note the rollout length cap was also raised around step `8,200`), alongside **AIME 2024** accuracy reaching <span class="in">`77.9%`</span> <span class="in">`pass@1`</span> and <span class="in">`86.7%`</span> <span class="in">`Cons@16`</span>. Slide 69 (Weihua Du) catalogs six recurring trace patterns: *uncertainty* (`"Wait..."`), *branching/backtracking/retrying*, *verification*, *key points*, *clarification*, and *synthesis*.</span>
+<span id="cb1-128"><a href="#cb1-128" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Test-time budget forcing (`s1`, [Muennighoff et al., 2025](https://arxiv.org/abs/2501.19393); Slide 70; [77:12–77:35](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4632s)):** Enforces a test-time token budget without retraining by replacing end-of-thought delimiters with <span class="in">`"Wait"`</span> (to extend reasoning) or injecting <span class="in">`"Final answer"`</span> (to stop early), scaling <span class="in">`s1-32B`</span> on <span class="in">`MATH500`</span>, <span class="in">`AIME24`</span>, and <span class="in">`GPQA Diamond`</span>.</span>
+<span id="cb1-129"><a href="#cb1-129" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**RL-trained length control (`L1`, [Aggarwal &amp; Welleck, 2025](https://arxiv.org/abs/2503.04697); Slides 71–72; [78:07–78:45](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4687s)):** Conditions the prompt on an explicit token budget (evaluated at requested budgets `512`, `1,024`, `2,048`, and `3,600` tokens) and optimizes an RL reward combining **correctness** with a **length-constraint penalty** (`L1-Exact` and `L1-Max`). On Slide 72 (plotting pass rate against **tokens used**), both <span class="in">`L1-Max`</span> and <span class="in">`L1-Exact`</span> outperform <span class="in">`s1`</span> budget forcing across comparable token counts—consistent with the policy learning to pace its reasoning inside the requested budget rather than facing abrupt test-time truncation.</span>
+<span id="cb1-130"><a href="#cb1-130" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-131"><a href="#cb1-131" aria-hidden="true" tabindex="-1"></a>---</span>
+<span id="cb1-132"><a href="#cb1-132" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-133"><a href="#cb1-133" aria-hidden="true" tabindex="-1"></a><span class="fu">## Key Takeaways ([Slide 73](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf#page=73); [79:13–79:37](https://www.youtube.com/watch?v=VZ0Ziax674Y&amp;t=4753s))</span></span>
+<span id="cb1-134"><a href="#cb1-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-135"><a href="#cb1-135" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Aggregation depends on answer ranking under $v \cdot g$:** `Best-of-N` exploits false positives when $v$ is imperfect (`Cobbe et al.` dips past `N=400`), while unweighted `Voting` saturates at $g$'s modal answer; **`Weighted Voting`** marginalizes $v \cdot g$ (Wu et al. Theorem 2), reaching <span class="in">`52.45%`</span> at <span class="in">`N=1024`</span> on <span class="in">`MATH500`</span> (<span class="in">`+6.14`</span> pts over <span class="in">`Best-of-N`</span>).</span>
+<span id="cb1-136"><a href="#cb1-136" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Feedback noise decides sequential refinement:** Extrinsic feedback improves <span class="in">`MBPP`</span> (<span class="in">`Self-Debugging`</span>: <span class="in">`72.2%`</span> to <span class="in">`75.2%`</span> with unit tests and <span class="in">`75.6%`</span> with <span class="in">`UT + Expl.`</span>) and breaks <span class="in">`AlphaVerus`</span>'s parallel plateau (<span class="in">`~27%`</span> to <span class="in">`~33%`</span>), whereas two rounds of intrinsic self-critique drop GSM8K GPT-3.5 accuracy by <span class="in">`-1.2`</span> pts.</span>
+<span id="cb1-137"><a href="#cb1-137" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Inference compute trades model size against tokens:** On GSM8K weighted voting (<span class="in">`Wu et al.`</span>), calling a <span class="in">`2.8B`</span> model more times beats calling <span class="in">`6.9B`</span> or <span class="in">`12B`</span> fewer times at the marked intermediate FLOP budget.</span>
+<span id="cb1-138"><a href="#cb1-138" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**RL-trained length control beats heuristic truncation:** Long-CoT RL internalizes search patterns (and still stacks with <span class="in">`Cons@16`</span> to <span class="in">`86.7%`</span> on AIME 2024), while <span class="in">`L1`</span> outperforms <span class="in">`s1`</span> budget forcing across comparable token usage.</span>
+<span id="cb1-139"><a href="#cb1-139" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-140"><a href="#cb1-140" aria-hidden="true" tabindex="-1"></a><span class="fu">## Primary Sources</span></span>
+<span id="cb1-141"><a href="#cb1-141" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-142"><a href="#cb1-142" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Lecture slides:** Sean Welleck, *CS11-711 Advanced NLP (Fall 2025) — Lecture 22: Advanced Inference Strategies* (<span class="co">[</span><span class="ot">PDF, 74 pp.</span><span class="co">](https://cmu-l3.github.io/anlp-fall2025/static_files/anlp-f2025-22-inference.pdf)</span>)</span>
+<span id="cb1-143"><a href="#cb1-143" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Lecture recording:** <span class="co">[</span><span class="ot">CMU Advanced NLP Fall 2025 (22): Test-Time Scaling Strategies (YouTube, `79m43s`)</span><span class="co">](https://www.youtube.com/watch?v=VZ0Ziax674Y)</span></span>
+<span id="cb1-144"><a href="#cb1-144" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Main reading:** Welleck et al. (2024), <span class="co">[</span><span class="ot">*From Decoding to Meta-Generation: Inference-time Algorithms for Large Language Models*</span><span class="co">](https://arxiv.org/abs/2406.16838)</span> (Sections 4–7)</span>
+<span id="cb1-145"><a href="#cb1-145" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>**Additional references cited in lecture:** Cobbe et al. (2021), <span class="co">[</span><span class="ot">*GSM8K Verifiers*</span><span class="co">](https://arxiv.org/abs/2110.14168)</span>; Chen et al. (2023), <span class="co">[</span><span class="ot">*Teaching Large Language Models to Self-Debug*</span><span class="co">](https://arxiv.org/abs/2304.05128)</span>; Lightman et al. (2023), <span class="co">[</span><span class="ot">*Let's Verify Step by Step*</span><span class="co">](https://arxiv.org/abs/2305.20050)</span>; Sun et al. (2024), <span class="co">[</span><span class="ot">*Easy-to-Hard Generalization: Scalable Alignment Beyond Human Supervision*</span><span class="co">](https://arxiv.org/abs/2403.09472)</span>; Wu et al. (2024), <span class="co">[</span><span class="ot">*Inference Scaling Laws*</span><span class="co">](https://arxiv.org/abs/2408.00724)</span>; Huang et al. (2024), <span class="co">[</span><span class="ot">*LLMs Cannot Self-Correct Reasoning Yet*</span><span class="co">](https://arxiv.org/abs/2310.01798)</span>; DeepSeek-AI (2025), <span class="co">[</span><span class="ot">*DeepSeek-R1*</span><span class="co">](https://arxiv.org/abs/2501.12948)</span>; Muennighoff et al. (2025), <span class="co">[</span><span class="ot">*s1: Simple Test-Time Scaling*</span><span class="co">](https://arxiv.org/abs/2501.19393)</span>; Aggarwal &amp; Welleck (2025), <span class="co">[</span><span class="ot">*L1: Controlling How Long A Reasoning Model Thinks With RL*</span><span class="co">](https://arxiv.org/abs/2503.04697)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal=""><i class="bi"></i></button></div>
+</div></div></div></div></div>
+</div> <!-- /content -->
+<script>var lightboxQuarto = GLightbox({"closeEffect":"zoom","descPosition":"bottom","loop":false,"openEffect":"zoom","selector":".lightbox"});
+(function() {
+  let previousOnload = window.onload;
+  window.onload = () => {
+    if (previousOnload) {
+      previousOnload();
+    }
+    lightboxQuarto.on('slide_before_load', (data) => {
+      const { slideIndex, slideNode, slideConfig, player, trigger } = data;
+      const href = trigger.getAttribute('href');
+      if (href !== null) {
+        const imgEl = window.document.querySelector(`a[href="${href}"] img`);
+        if (imgEl !== null) {
+          const srcAttr = imgEl.getAttribute("src");
+          if (srcAttr && srcAttr.startsWith("data:")) {
+            slideConfig.href = srcAttr;
+          }
+        }
+      } 
+    });
+  
+    lightboxQuarto.on('slide_after_load', (data) => {
+      const { slideIndex, slideNode, slideConfig, player, trigger } = data;
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(slideNode);
+      }
+    });
+  
+  };
+  
+})();
+          </script>
+
+
+
+
+</body></html>
