@@ -1,0 +1,183 @@
+---
+title: "Masked Diffusion Unifies BERT, Absorbing ELBOs, and AR Adaptation"
+subtitle: "CMU Advanced NLP · Lecture 23 (Class #27): Advanced Modeling — Diffusion Language Models"
+author: "Chao Ma"
+date: "2026-12-17"
+categories: [NLP, Diffusion Language Models, MDLM, DiffuLLaMA, Discrete Diffusion, ELBO]
+description: "How absorbing-state masked diffusion simplifies discrete diffusion ELBOs into weighted masked language modeling (MDLM) and lets pretrained autoregressive models adapt into 7B diffusion language models (DiffuLLaMA) with parallel decoding and native infilling."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+execute:
+  enabled: false
+image: anlp23-assets/masked-diffusion-and-ar-adaptation.png
+resources:
+  - anlp23-assets/create_figures.py
+  - anlp23-assets/manifest.json
+---
+
+Autoregressive (AR) language models dominate modern NLP, yet strict left-to-right decoding locks out native bidirectional infilling and forces generation to run $L$ sequential forward passes for an $L$-token output (with wall-clock time depending on both step count and per-step cost). Class #27 (the 23rd lecture row on the [CMU Advanced NLP Fall 2025 schedule](https://cmu-l3.github.io/anlp-fall2025/#schedule), November 25, 2025; Guest Lecture by [Andre He](https://andrehe02.github.io/), *Advanced Modeling: Diffusion*) examines how **masked discrete diffusion language models** tighten likelihood bounds toward AR models and scale up to `7B` parameters. Because that Class #27 schedule row links no slide deck or video recording (and no Fall 2025 Lecture 23 recording appears on the course YouTube channel), this note derives the mathematics and benchmarks directly from the entry's two official main readings: **Sahoo et al. (2024)**, [*Simple and Effective Masked Diffusion Language Models* (`MDLM`, NeurIPS 2024, `arXiv:2406.07524`)](https://arxiv.org/abs/2406.07524), and **Gong et al. (2024)**, [*Scaling Diffusion Language Models via Adaptation from Autoregressive Models* (`DiffuLLaMA`, ICLR 2025, `arXiv:2410.17891`)](https://arxiv.org/abs/2410.17891).
+
+![Masked Diffusion Unifies BERT, Absorbing ELBOs, and AR Adaptation. Author schematic illustrating MDLM (Sahoo et al., 2024: absorbing forward masking, SUBS zero-masking and carry-over constraints, continuous-time weighted-MLM NELBO, and benchmarks from Tables 1, 5, 9, 10) alongside AR-to-diffusion adaptation (Gong et al., 2024: DiffuGPT 10K-step attention mask annealing vs. DiffuLLaMA-7B direct bidirectional attention, retained 1-position logit shift, time-embedding-free 1/t training, and benchmarks from Tables 1, 3, 10).](anlp23-assets/masked-diffusion-and-ar-adaptation.png){fig-alt="Two-panel schematic titled Masked Diffusion Unifies BERT, Absorbing ELBOs, and AR Adaptation. Left panel shows MDLM (Sahoo et al., 2024): a 5-token chain masks to [M] under Cat(z_t; alpha_t x + (1-alpha_t)[M]), reverses via SUBS zero-masking (logit([M])=-inf) and carry-over unmasking, and minimizes a continuous-time weighted-MLM NELBO (3.30 BPD mean bound; log-linear sigma cuts variance 4.2x vs linear sigma), hitting <=27.04 LM1B bound (-17.5% vs SEDD <=32.79), 2.1x faster T=10k caching, and 27.7x faster Semi-AR (block 512 vs SSD-LM 25). Right panel shows AR adaptation (Gong et al., 2024): causal-to-bidirectional attention (10K anneal on DiffuGPT; direct on 7B), retained 1-pos shift (h_i->x_(i+1); no shift loses 15.2 pts on GPT2-M GSM8K-sym; CD 20.2 vs AR 45.6), and time-free 1/t loss, hitting 63.1% GSM8K*, 15.5% HumanEval infilling, and 1.52x faster 2,048-token FA-2 decoding."}
+
+---
+
+## 1. Absorbing-State Forward Process and Closed-Form Reverse Posterior
+
+Earlier discrete diffusion models (`D3PM`, Austin et al., 2021) supported arbitrary categorical transition matrices $\mathbf{Q}_t \in [0, 1]^{K \times K}$ over a vocabulary of size $K$ (where $K$ includes the special `[MASK]` token), requiring materializing dense transition matrices and posteriors. Both [Sahoo et al. (§§3.1–3.2, Eqs. 4–6)](https://arxiv.org/abs/2406.07524) and [Gong et al. (§§2–3.1, Eqs. 2–4)](https://arxiv.org/abs/2410.17891) specialize to the **absorbing (`[MASK]`) state**, where a clean column one-hot token $\mathbf{x} \in \{0,1\}^K$ either stays unchanged or transitions permanently into the mask column one-hot vector $\mathbf{m}$ ($\langle \mathbf{x}, \mathbf{m}\rangle = 0$).
+
+In Gong et al.'s row-stochastic convention (so $\mathbf{Q}_t^\top$ acts on column one-hots; Sahoo et al. write the transpose directly as column-stochastic $\mathbf{Q}_t \mathbf{z}_{t-1}$), the one-step absorbing transition matrix with corruption rate $\beta_t \in (0,1)$ is $\mathbf{Q}_t = (1-\beta_t)\mathbf{I} + \beta_t \mathbf{1}\mathbf{m}^\top$. Defining the cumulative survival schedule $\alpha_t := \prod_{i=1}^t (1-\beta_i)$ and extending to continuous time $t \in [0, 1]$ with a strictly decreasing differentiable schedule $\alpha_t$ satisfying idealized boundary conditions $\alpha_0 = 1$ and $\alpha_1 = 0$ (in practice evaluated on $[\epsilon, 1]$ as $\epsilon \to 0^+$), the forward marginal and arbitrary-interval transition ($0 \le s < t \le 1$) take closed form:
+
+$$
+q(\mathbf{z}_t \mid \mathbf{x}) = \operatorname{Cat}\!\big(\mathbf{z}_t;\; \alpha_t \mathbf{x} + (1 - \alpha_t)\mathbf{m}\big), \qquad
+q(\mathbf{z}_t \mid \mathbf{z}_s) = \operatorname{Cat}\!\big(\mathbf{z}_t;\; \alpha_{t\mid s}\mathbf{z}_s + (1 - \alpha_{t\mid s})\mathbf{m}\big), \quad \alpha_{t\mid s} := \frac{\alpha_t}{\alpha_s}.
+$$
+
+Because $\mathbf{m}$ is absorbing—once $\mathbf{z}_{t'} = \mathbf{m}$, it stays $\mathbf{m}$ for all $t > t'$—Bayes' rule $q(\mathbf{z}_s \mid \mathbf{z}_t, \mathbf{x}) \propto q(\mathbf{z}_t \mid \mathbf{z}_s)\, q(\mathbf{z}_s \mid \mathbf{x})$ collapses into two exact cases ([Sahoo et al., Eq. 6](https://arxiv.org/abs/2406.07524); [Gong et al., Eq. 4](https://arxiv.org/abs/2410.17891)):
+
+$$
+q(\mathbf{z}_s \mid \mathbf{z}_t, \mathbf{x}) =
+\begin{cases}
+\operatorname{Cat}(\mathbf{z}_s;\; \mathbf{z}_t), & \mathbf{z}_t \neq \mathbf{m}, \\[6pt]
+\operatorname{Cat}\!\left(\mathbf{z}_s;\; \dfrac{1 - \alpha_s}{1 - \alpha_t}\,\mathbf{m} + \dfrac{\alpha_s - \alpha_t}{1 - \alpha_t}\,\mathbf{x}\right), & \mathbf{z}_t = \mathbf{m}.
+\end{cases}
+$$
+
+**Normalization and boundary check:** Since $0 \le \alpha_t < \alpha_s \le 1$, both mixture weights are non-negative and sum identically to $\frac{(1 - \alpha_s) + (\alpha_s - \alpha_t)}{1 - \alpha_t} = 1$, and at $s = 0$ with $\alpha_0 = 1$, a masked token recovers $\mathbf{x}$ with probability `1`. At the other endpoint, $\alpha_1 = 0$ ensures $q(\mathbf{z}_1 \mid \mathbf{x}) = \operatorname{Cat}(\mathbf{m})$, matching the point-mass mask prior $p_\theta(\mathbf{z}_1) = \operatorname{Cat}(\mathbf{m})$ so $L_{\text{prior}} = D_{\mathrm{KL}}(q(\mathbf{z}_1 \mid \mathbf{x}) \,\|\, p_\theta(\mathbf{z}_1)) = 0$ (whereas $\alpha_1 > 0$ against a point-mass mask prior would yield infinite terminal KL). Similarly, as $t(0) \to 0^+$ with $\alpha_0 = 1$, $\mathbf{z}_0 = \mathbf{x}$ almost surely, so under carry-over unmasking $L_{\text{recons}} = \mathbb{E}_q[-\log p_\theta(\mathbf{x} \mid \mathbf{z}_0)] \to 0$ ([Sahoo et al., Suppl. B.2, Eqs. 45–47](https://arxiv.org/abs/2406.07524)).
+
+---
+
+## 2. MDLM: SUBS Parameterization and Rao-Blackwellized Continuous-Time NELBO
+
+To reverse the process without knowing $\mathbf{x}$, MDLM factorizes token unmasking conditionally across an $L$-token sequence $\mathbf{z}_t^{1:L}$—$p_\theta(\mathbf{z}_s^{1:L} \mid \mathbf{z}_t^{1:L}) = \prod_{\ell=1}^{L} p_\theta(z_s^\ell \mid \mathbf{z}_t^{1:L})$—and substitutes a neural denoising predictor $\mathbf{x}_\theta^\ell(\mathbf{z}_t^{1:L}, t) \in \Delta^K$ for each token $\mathbf{x}^\ell$ inside the true posterior:
+
+$$
+p_\theta(z_s^\ell \mid \mathbf{z}_t^{1:L}) = q\!\left(z_s^\ell \mid z_t^\ell,\; x^\ell = \mathbf{x}_\theta^\ell(\mathbf{z}_t^{1:L}, t)\right).
+$$
+
+### Two Hard Substitutions (`SUBS`)
+
+Rather than forcing the network to learn basic structural invariants of absorbing diffusion from noisy gradients, [Sahoo et al. (§3.2.3, Eq. 7)](https://arxiv.org/abs/2406.07524) hard-code two substitutions directly into $\mathbf{x}_\theta^\ell(\mathbf{z}_t^{1:L}, t)$:
+
+1. **Zero Masking Probabilities:** Because clean tokens are never `[MASK]` ($\langle \mathbf{x}^\ell, \mathbf{m}\rangle = 0$), set the `[MASK]` logit to $-\infty$ so $\langle \mathbf{x}_\theta^\ell(\mathbf{z}_t^{1:L}, t), \mathbf{m}\rangle = 0$ identically.
+2. **Carry-Over Unmasking:** If $z_t^\ell \neq \mathbf{m}$, substitute $\mathbf{x}_\theta^\ell(\mathbf{z}_t^{1:L}, t) = z_t^\ell$. Unmasked tokens never flip or re-mask during reverse diffusion, and their log-likelihood term is identically $\log \langle z_t^\ell, \mathbf{x}^\ell\rangle = \log 1 = 0$.
+
+### From General D3PM KL to Weighted Masked Cross-Entropy
+
+Without `SUBS`, each step's KL term $D_{\mathrm{KL}}(q(z_s^\ell \mid z_t^\ell, \mathbf{x}^\ell) \,\|\, p_\theta(z_s^\ell \mid \mathbf{z}_t^{1:L}))$ retains a multi-term expression involving $\langle \mathbf{x}_\theta^\ell, \mathbf{m}\rangle$ ([Sahoo et al., Eq. 9](https://arxiv.org/abs/2406.07524)). Enforcing `SUBS` cancels the `[MASK]` mass terms analytically ("Rao-Blackwellization" in Sahoo et al. §3.3). Summing across all $L$ sequence positions, the $T$-step diffusion KL loss ([Eq. 8](https://arxiv.org/abs/2406.07524)) and its $T \to \infty$ continuous-time limit (treating $t \to 0^+$ as an improper endpoint where $L_{\text{recons}} \to 0$ and $L_{\text{prior}} = 0$; [Eqs. 10–11](https://arxiv.org/abs/2406.07524)) take the matching $L$-token form:
+
+$$
+\mathcal{L}_{\text{diffusion}}^{(T)} = \sum_{i=1}^{T} \mathbb{E}_q\!\left[\frac{\alpha_{t(i)} - \alpha_{s(i)}}{1 - \alpha_{t(i)}} \sum_{\ell=1}^{L} \log \big\langle \mathbf{x}_\theta^\ell(\mathbf{z}_{t(i)}^{1:L}, t(i)),\, \mathbf{x}^\ell\big\rangle\right]
+\;\xrightarrow{T \to \infty}\;
+\mathcal{L}_{\text{NELBO}}^{\infty} = \mathbb{E}_q \int_{0}^{1} \frac{-\alpha'_t}{1 - \alpha_t} \sum_{\ell=1}^{L} \mathbf{1}\!\big[z_t^\ell = \mathbf{m}\big] \Big(-\log \big\langle \mathbf{x}_\theta^\ell(\mathbf{z}_t^{1:L}, t),\, \mathbf{x}^\ell \big\rangle\Big)\,dt.
+$$
+
+**Sign check:** Because $\alpha_t$ is strictly decreasing in $t$, we have $\alpha_{t(i)} - \alpha_{s(i)} < 0$ and $\alpha'_t \le 0$, so $-\alpha'_t / (1-\alpha_t) \ge 0$ on $(0, 1]$. Combined with $-\log \langle \mathbf{x}_\theta^\ell, \mathbf{x}^\ell \rangle \ge 0$, every masked token contributes a non-negative weighted cross-entropy term, while unmasked tokens contribute `0` by carry-over unmasking (which lets us omit or keep $\mathbf{1}[z_t^\ell = \mathbf{m}]$ interchangeably). In one stroke, **MDLM's continuous-time NELBO is a weighted average of BERT-style masked language modeling (MLM) losses**—giving encoder-only transformers a principled likelihood bound and ancestral sampler ([Sahoo et al., §§3.5, 6](https://arxiv.org/abs/2406.07524)).
+
+### Noise-Schedule Invariance (Condition, Mean, and Variance)
+
+Under exact boundary endpoints $\alpha_0 = 1, \alpha_1 = 0$, the strictly decreasing schedule $\alpha_t$ induces an invertible change of variables $\gamma = f(t) := \log(1 - \alpha_t) \in (-\infty, 0]$ with $d\gamma = \frac{-\alpha'_t}{1 - \alpha_t}\,dt$. Substituting $t = f^{-1}(\gamma)$ into $\mathcal{L}_{\text{NELBO}}^{\infty}$ (using carry-over to drop the mask indicator; [Sahoo et al., §3.4 & Suppl. E.1.1 Eq. 94](https://arxiv.org/abs/2406.07524)) yields:
+
+$$
+\mathcal{L}_{\text{NELBO}}^{\infty} = -\mathbb{E}_q \int_{-\infty}^{0} \sum_{\ell=1}^{L} \log \big\langle \tilde{\mathbf{x}}_\theta^\ell(\tilde{\mathbf{z}}_\gamma^{1:L}, \gamma),\, \mathbf{x}^\ell \big\rangle\, d\gamma, \qquad \tilde{\mathbf{x}}_\theta(\tilde{\mathbf{z}}_\gamma, \gamma) := \mathbf{x}_\theta\big(\tilde{\mathbf{z}}_\gamma,\, f^{-1}(\gamma)\big).
+$$
+
+**Important condition:** Because $f^{-1}(\gamma)$ depends on the schedule, this identity proves invariance of the expected continuous-time NELBO **when the model's predictions at a given noise level $\gamma$ stay fixed** (for example, for a **time-independent** denoiser $\mathbf{x}_\theta(\mathbf{z})$ or a network conditioned directly on noise level $\gamma$, or across an expressive model class at its optimum)—not for an arbitrary fixed predictor fed raw time $t$. (For a concrete 1-token sanity check: if masked cross-entropy were $1 + t$, the integral $\int_0^1 -\alpha'_t (1+t)\,dt$ gives `3/2` for $\alpha_t = 1 - t$ vs. `5/3` for $\alpha_t = 1 - t^2$.)
+
+**Schedule naming note:** Sahoo et al. name schedules by the noise function $\sigma(t) := -\log \alpha_t$ ([Suppl. E.1, Eqs. 90–93](https://arxiv.org/abs/2406.07524)). Thus Sahoo et al.'s **"Log-Linear"** schedule ($\sigma(t) = -\log(1 - t)$) corresponds to $\alpha_t = 1 - t$—which Gong et al. call the **linear schedule in $\alpha_t$**, giving weight $\frac{-\alpha'_t}{1-\alpha_t} = \frac{1}{t}$—whereas Sahoo et al.'s **"Linear"** schedule ($\sigma(t) = \sigma_{\max} t$) gives $\alpha_t = e^{-\sigma_{\max} t}$. In [Sahoo et al. Table 9](https://arxiv.org/abs/2406.07524) on OpenWebText (`OWT`), all four schedules (`Log-Linear`, `Cosine`, `Cosine-Squared`, and `Linear`) evaluate to the exact same **`3.30` bits per dimension (BPD)** mean negative ELBO bound, **but per-datapoint Monte Carlo variance differs by `4.18×`**: `Log-Linear` achieves **`1.81`** vs. `3.30` (`Cosine` / `Cosine²`) and **`7.57`** (`Linear`).
+
+### Published MDLM Benchmarks and Ablations
+
+[Sahoo et al. (§5, Tables 1–12)](https://arxiv.org/abs/2406.07524) combine `SUBS` and continuous-time training with modern engineering (`bert-base-uncased` / `GPT2` tokenizers rather than small `8k` vocabularies, a RoPE-augmented Diffusion Transformer `DiT` backbone, masked-index KL evaluation, and low-discrepancy time sampling):
+
+- **LM1B (`110M`, Table 1 & Table 8):** Using Sahoo et al.'s Eq. 89 accounting (counting expected masked tokens seen, i.e., half of processed token positions), at `33B` tokens `MDLM` reaches a test perplexity upper bound of **`≤ 27.04`**—a **`17.5%` lower reported bound** (paper rounds to `17%`) than `SEDD` (`≤ 32.79`; note that comparing two upper bounds bounds the gap without fixing true perplexity). At `327B` tokens, `MDLM` reaches **`≤ 23.00`**, a bound **`+10.3%` above** the retrained `AR` baseline's exact perplexity (`20.86`; true MDLM perplexity could be lower). Note that Table 1 cites `Diffusion-LM` (`≤ 118.62`) via He et al. (2023). Table 8 isolates each component on `LM1B` (`33B` tokens, `110M` DiT, SD over `5` evaluation seeds): modern engineering brings a D3PM-equivalent discrete objective (`T=1000`) to **`≤ 28.51 ± 0.15`** (vs. `≤ 76.90` for the older `70M` D3PM model with a different architecture and tokenizer), adding zero masking gives **`≤ 28.56 ± 0.15`**, adding carry-over unmasking cuts **`1.37` PPL** to **`≤ 27.19 ± 0.07`**, and continuous-time training tightens further to **`≤ 27.04 ± 0.01`**.
+- **OWT held-out validation split (`100K` docs, `1M` steps, Tables 2, 3, 11, 12):** In Sahoo et al.'s OWT setup, `1M` gradient steps process `~524B` positions, which Eq. 89 reports as `262B` expected tokens seen (Tables 2, 3, and 12 all use `1M`-step models; Table 2 labels `262B` while Tables 3 and 12 label `524B`—same training budget under the two conventions). On OWT (Table 2, with `AR` and `SEDD` retrained), `MDLM` reaches **`≤ 23.21`** vs. `SEDD` `≤ 24.10` and `AR` `17.54`. Omitting explicit time conditioning slightly improves OWT bound to **`≤ 23.05`** vs. `≤ 23.21` (Table 12), and evaluating that time-independent model at finite discretization steps `T` (Table 11) tightens monotonically from `≤ 42.18` (`T=10`) to `≤ 23.15` (`T=1000`) and `≤ 23.05` (`T = \infty`). In zero-shot transfer from OWT (Table 3), `MDLM` achieves lower perplexity bounds than `SEDD` on all `7` unseen benchmarks and beats `AR`'s exact perplexity on `3/7` out-of-domain corpora: `Lambada` (`≤ 47.52` vs. `51.28`), `Pubmed` (`≤ 41.89` vs. `49.01`), and `Arxiv` (`≤ 37.37` vs. `41.73`).
+- **Generative BERT & DNA (`Tables 4, 6, 7`):** Fine-tuning a `37B`-token `MosaicBERT` MLM with `MDLM` for `327M` tokens (`< 1%` of pretraining data) drops C4 perplexity bound from `≤ 78` to `≤ 35` while lifting GLUE average from `81.62` to **`82.06`** (vs. `74.88` AR, Table 4). On the `HG38` human reference genome (`Caduceus` Mamba SSM, Table 6; error bars report max–min spread across `5` fine-tuning seeds), `MDLM` reaches the tightest diffusion bound (`≤ 3.199 ± 0.010` vs. `SEDD` `≤ 3.216 ± 0.003` and `Plaid` `≤ 3.240 ± 0.005`) and overall preserves or improves Genomics Benchmarks accuracy (Table 7, though individual tasks vary—e.g., Mouse Enhancers dips from `0.810` to `0.795` while Human NonTATA Promoters rises from `0.935` to `0.940`).
+
+![MDLM Tightens LM1B Diffusion Bounds by 17.5% and OWT Bounds as T -> inf. Left: published LM1B test perplexity bounds (<=) vs. exact AR perplexity (Sahoo et al., 2024, Table 1) on a zero-baseline bar chart, with the full 4-row Table 8 ablation inset. Right: OWT held-out discrete-T bounds (Table 11) on a base-10 log axis converging to the T -> inf limit (23.05), alongside Table 9 mean negative ELBO bounds and schedule variances.](anlp23-assets/mdlm-perplexity-and-schedule-ablation.png){fig-alt="Two-panel published benchmark chart titled MDLM Tightens LM1B Diffusion Bounds by 17.5% and OWT Bounds as T -> inf (Sahoo et al., 2024). Left panel is a zero-baseline horizontal bar chart of LM1B test perplexity (Table 1): Diffusion-LM via He et al. <=118.62, D3PM absorb 70M <=76.90, DiffusionBert <=63.78, SEDD 33B <=32.79, MDLM 33B <=27.04 (-17.5% bound vs SEDD), MDLM 327B <=23.00 (+10.3% bound vs AR), and hatched exact AR 327B 20.86, with an inset listing all 4 Table 8 rows (28.51, 28.56, 27.19, 27.04). Right panel plots OWT held-out discrete-T bounds (Table 11) across base-10 log T=10 to 1000 (42.18 down to 23.15) converging to the dashed T -> inf line at 23.05, plus Table 9 showing 3.30 BPD mean negative bound across all schedules while Log-Linear sigma variance (1.81) is 4.2x lower than Linear sigma (7.57)."}
+
+---
+
+## 3. Fast Sampling: Time-Independent Caching and Semi-Autoregressive Decoding
+
+Omitting time conditioning (`≤ 23.05` vs. `≤ 23.21` OWT PPL, Table 12) unlocks a major inference speedup ([Sahoo et al., §4.1 & Suppl. E.2 Table 10](https://arxiv.org/abs/2406.07524)). Because unmasked tokens never change, if **zero** masked tokens unmask during a reverse step $t \to s$, then $\mathbf{z}_s^{1:L} = \mathbf{z}_t^{1:L}$. A time-independent denoiser $\mathbf{x}_\theta(\mathbf{z}_t^{1:L})$ produces the exact same logits, so a no-change transition **saves the next neural network forward pass** by reusing cached logits (the sampler still draws categorical transitions cheaply from the cached probabilities).
+
+### Constructed Occupancy Check: Why Caching Caps Function Evaluations at $\le \min(T, L + 1)$
+
+To quantify this mechanism cleanly (an **explicitly constructed analytical and Monte Carlo check**, separate from Sahoo et al.'s measured GPU timings), consider $\alpha_t = 1 - t$ over a fixed $T$-step uniform reverse loop on an $L$-token sequence at batch size `B = 1`. Each token independently unmasks at a uniformly random step $U_\ell \in \{1, \dots, T\}$. Step `1` always runs one forward pass on the all-`[MASK]` input; each subsequent step $k \in \{2, \dots, T\}$ requires a new forward pass if and only if at least one token unmasked at step $k - 1$, which occurs with probability $1 - (1 - 1/T)^L$. By linearity of expectation:
+
+$$
+\mathbb{E}[\text{NFE}] = 1 + (T - 1)\!\left(1 - \left(1 - \frac{1}{T}\right)^L\right) \;\le\; \min(T,\, L + 1).
+$$
+
+*(Stopping-rule note: a fixed $T$-step loop evaluates once more after the final reveal if all tokens finish before step $T$; terminating immediately once zero `[MASK]` tokens remain lowers $\mathbb{E}[\text{NFE}]$ by $(1 - 1/T)^L$ for $L \ge 1$.)* Evaluating the fixed-$T$ formula against `5,000`-trial Monte Carlo (`seed = 2026`, `L = 1,024`):
+
+| Discretization $T$ | Exact $\mathbb{E}[\text{NFE}]$ | Monte Carlo Mean $\pm$ SD | Skipped Steps | Theoretical NFE Ratio |
+| ---: | ---: | ---: | ---: | ---: |
+| `256` | `251.37` | `251.34 ± 2.05` | `1.8%` | `1.02×` |
+| `1,000` | `641.39` | `641.46 ± 9.87` | `35.9%` | `1.56×` |
+| `5,000` | `926.85` | `926.82 ± 8.56` | `81.5%` | `5.39×` |
+| `10,000` | `974.26` | `974.45 ± 6.67` | `90.3%` | `10.26×` |
+
+Separately, on real hardware ([Sahoo et al., Suppl. E.2 Table 10 & Fig. 2](https://arxiv.org/abs/2406.07524)), generating `64` OWT samples on one 32 GB A5000 GPU with `batch size = 1` caching cuts wall-clock time from `70.3` to **`40.1` min** (`1.75×` derived speedup) at `T = 5k`, and from `127.9` to **`60.4` min** (`2.12×` vs. uncached MDLM at `batch size = 16`, and `2.57×` faster than `SEDD`'s `155.2` min) at `T = 10k`. (Sahoo et al. Table 10 reports wall-clock times without an NFE breakdown; our occupancy calculation illustrates why smaller batches help: at batch size $B$, any unmask across $B \cdot L$ tokens invalidates the cache, raising the step-firing probability to $1 - (1 - 1/T)^{B L}$, or `80.6%` at `B = 16, L = 1,024, T = 10,000`.)
+
+MDLM also supports **semi-autoregressive (`SAR`)** generation of arbitrary lengths ([Sahoo et al., §4.2 & Table 5](https://arxiv.org/abs/2406.07524)): after generating an initial $L$-token block, carry-over unmasking pins the last $L - L'$ tokens as a clean prefix and unmasks $L'$ fresh `[MASK]` slots. Generating `200` sequences of `2,048` tokens on one RTX 3090 (Table 5, evaluated by GPT-2 **generative perplexity**, distinct from held-out test PPL), `MDLM` (`L' = 512` token blocks) reaches **`27.18` Gen. PPL** in **`89.3` sec/seq**, outperforming `SSD-LM` (`25`-token blocks: `35.43` Gen. PPL, `2,473.9` sec/seq) by **`27.7×` in speed** and `-8.25` in generative perplexity.
+
+---
+
+## 4. DiffuLLaMA: Adapting Pretrained Autoregressive Models up to 7B
+
+Prior diffusion LMs trained from scratch remained relatively small (`127M–1B` **parameters**; [Gong et al., §1](https://arxiv.org/abs/2410.17891)). Gong et al. (ICLR 2025) scale diffusion LMs up to `7B` parameters by continual pretraining from AR checkpoints (`GPT2` and `LLaMA2`).
+
+To motivate the adaptation, [Gong et al. (§3.2, Eqs. 7–8)](https://arxiv.org/abs/2410.17891) contrast two distinct absorbing forward processes over a sequence $\mathbf{x}_0^{1:N}$ (with start token $\mathbf{s}$ prepended at position $0$ so $n = 1$ predicts $\mathbf{x}_0^1$):
+
+1. **Deterministic right-to-left absorbing diffusion ($T = N$ steps, causal mask):** Masking one token per step from right to left recovers standard left-to-right AR cross-entropy:
+   $$
+   \mathcal{L}_{\text{AR}}^{1:N} = -\sum_{n=1}^{N} (\mathbf{x}_0^n)^\top \log f_\theta(\mathbf{x}_0^{1:n-1})_{n-1}.
+   $$
+2. **Random-time independent absorbing diffusion ($\alpha_t = 1 - t$, bidirectional mask):** Sampling $t \sim \operatorname{Uniform}(0, 1)$ and masking tokens independently yields the $1/t$-reweighted masked cross-entropy objective, where $f_\theta(\mathbf{x}_t^{1:N})_n$ denotes the aligned probability vector for token $n$ (computed from the right-shifted logit of position $n - 1$ during adaptation, Algorithm 1 line 9):
+   $$
+   \mathcal{L}_{t}^{1:N} = \frac{1}{t}\,\mathbb{E}_{q(\mathbf{x}_t \mid \mathbf{x}_0)}\!\left[-\sum_{n=1}^{N} \delta_{x_t^n, \mathbf{m}}\,(\mathbf{x}_0^n)^\top \log f_\theta(\mathbf{x}_t^{1:N})_n\right].
+   $$
+
+### Three Adaptation Bridges (`DiffuGPT` & `DiffuLLaMA`)
+
+Converting pretrained `GPT2` (`127M`, `355M`, trained for `> 1` epoch over a `30B`-token FineWeb split—Table 4 settings imply `~131.1B` and `~209.7B` processed positions respectively) and `LLaMA2-7B` (a `65B`-token sample of `70%` SlimPajama + `30%` StarCoder per Appendix B.2, with §4.1 also plotting a `60B`-token Fig. 2 loss curve; each individual model uses `< 200B` tokens per the abstract) relies on three architectural bridges ([Gong et al., §3.3, Algorithms 1–2, Table 3](https://arxiv.org/abs/2410.17891)):
+
+1. **Keep the 1-position AR logit shift (critical):** Pretrained AR weights map input position $n - 1$ to next-token logits for $\mathbf{x}_0^n$. Keeping that right-shifted alignment during adaptation (Algorithm 1, line 9) and right-shifting generated tokens while prepending $\mathbf{s}$ during sampling (Algorithm 2, line 10) preserves pretrained representations. In direct `GSM8K-symbolic` fine-tuning ablations (Table 3), removing the shift drops accuracy by **`-11.9` pts** on `GPT2-S` (`45.4% -> 33.5%`) and **`-15.2` pts** on `GPT2-M` (`49.7% -> 34.5%`).
+2. **Attention mask annealing (on `DiffuGPT`):** Gradually unmasks the upper triangle of the causal attention matrix over `10K` steps for `DiffuGPT` (worth `+2.1` pts on `GPT2-S` `43.3% -> 45.4%` and `+2.5` pts on `GPT2-M` `47.2% -> 49.7%` in Table 3). Because the gain is modest, `DiffuLLaMA-7B` switches directly to full bidirectional attention from the start to run unmodified FlashAttention-2 (§§4.1, 4.5).
+3. **Time-embedding-free discrete objective (`0` added parameters):** Noise level $t$ is inferred implicitly from the mask ratio. Table 3 shows why **discrete (`DD`)** adaptation transfers pretrained AR weights where **continuous (`CD`)** fails: from random initialization, `AR` (`30.5%`), `CD` (`27.9%`), and `DD` (`28.0%`) perform similarly, whereas from `GPT2-M` weights, **`DD` climbs to `49.7%`** (beating `AR`'s `45.6%`) while **`CD` collapses to `20.2%`** (`-25.4` pts vs. `AR` `45.6%`).
+
+### Scaled Benchmarks, In-Context Learning, and Decoding Latency
+
+Across `127M`, `355M`, and `7B` adapted models ([Gong et al., Tables 1, 2, 10, 11](https://arxiv.org/abs/2410.17891)):
+
+- **Global reasoning & native infilling beat AR (`Table 1`):** After continual pretraining and `GSM8K` LoRA/full fine-tuning (`GSM8K*`), `DiffuLLaMA-7B` reaches **`63.1%`** (vs. `LLaMA2-7B`'s `58.6%`), and pre-adapted `DiffuGPT-M (355M)` reaches **`61.8%`** (vs. `GPT2-M`'s `45.6%`, distinct from Table 3's `49.7%` direct-finetuning ablation without continual pretraining). On infilling tasks—where diffusion sees both prefix and suffix natively without prompt reordering, while base AR models (`LLaMA2`, `GPT2`) are not FIM-trained and receive only the prefix truncated to the oracle output length (§4.2)—`DiffuLLaMA-7B` achieves **`15.5%` pass@1** on HumanEval single-line code infilling (vs. `1.7%` prefix-only `LLaMA2` and `0.1%–0.7%` prior DLMs) and **`23.3 / 5.5 / 21.2`** ROUGE-1/2/L on `ROCStories` (vs. `11.6 / 2.1 / 10.5`). `DiffuGPT-M` also surpasses `GPT2-M` on `Wino` (`52.6%` vs. `50.7%`) and `SIQA` (`39.0%` vs. `37.7%`).
+- **Where adapted 7B still lags (`Table 1`):** On factual recall (`TriviaQA` `18.5%` vs. `45.4%`) and `PIQA` (`63.3%` vs. `78.3%`), `DiffuLLaMA-7B` trails `LLaMA2-7B`; the authors hypothesize that adapting on `30B–70B` tokens is not yet enough to retain all parametric world knowledge (§4.3).
+- **In-context learning & test-time self-consistency (`Table 2`):** Few-shot prompting (`4`-shot math, `2`-shot TriviaQA) + `3`-sample majority voting (`SC`) lifts `DiffuLLaMA-7B` from `9.7% -> 31.3% -> 33.1%` on `MAWPS` (`hit@3: 40.8%`), `<1% -> 23.6% -> 27.7%` on `SATMath` (beating `LLaMA2`'s `24.5%`; `hit@3: 57.7%`), and `18.5% -> 20.9% -> 26.0%` on `TriviaQA` (`hit@3: 34.1%`). Adding CoT demonstrations drops accuracy (`MAWPS 28.7%`, `SATMath 9.5%`), which the authors hypothesize stems from the absence of instruction tuning (§4.4).
+- **Parallel decoding speed (`Table 10` / Fig. 4, `batch = 1`, `T = 256`):** Under **FlashAttention-2**, `LLaMA2-7B` is faster at `512` tokens (`9.2 s` vs. `12.5 s`), **`DiffuLLaMA-7B` achieves its first measured win at `1,024` tokens (`13.3 s` vs. `17.5 s`, `1.32×` faster)**, and reaches **`1.52×` faster at `2,048` tokens (`23.5 s` vs. `35.7 s`, `-12.2 s`)** (exact crossover length between `512` and `1,024` was not measured). The kernel matters: under `SDPA`, `DiffuLLaMA` also wins at both reported lengths (`13.2 s` vs. `16.3 s` at `1,024`; `28.5 s` vs. `29.5 s` at `2,048`; `512` not reported), whereas under **vanilla attention** `LLaMA2` retakes the lead at `2,048` tokens (`32.8 s` vs. `38.1 s`). Cutting steps aggressively from **`T = 32` down to `T = 8`** hurts downstream accuracy (Table 11: e.g., `HellaSwag 58.7% -> 47.1%`, `PIQA 63.3% -> 57.1%`).
+
+![Discrete Adaptation Preserves Pretrained Skills and Beats AR at 1,024-2,048 Tokens. Left: GSM8K-symbolic adaptation ablations (Gong et al., 2024, Table 3) on a zero-baseline grouped bar chart marking two dashed Table 3 cells as not reported. Right: single-batch FlashAttention-2 decoding latency (Table 10) showing DiffuLLaMA-7B (T=256) overtaking LLaMA2-7B at the 1,024- and 2,048-token measurements (1.52x speedup at 2,048 tokens).](anlp23-assets/diffullama-adaptation-and-decoding-crossover.png){fig-alt="Two-panel published benchmark chart titled Discrete Adaptation Preserves Pretrained Skills and Beats AR at 1,024-2,048 Tokens (Gong et al., 2024). Left panel is a zero-baseline grouped bar chart of GSM8K-symbolic accuracy (Table 3) across Random Init, GPT2-S (127M), and GPT2-M (355M): AR gets 30.5, 44.8, 45.6; Continuous Diffusion collapses on pretrained weights (27.9, 19.2, 20.2); Discrete Diffusion without logit shift drops to 33.5 and 34.5 (-15.2 pts on GPT2-M; Random Init not reported); DD without mask annealing (hatched blue) gets 43.3 and 47.2 (Random Init not reported); full Discrete Diffusion reaches 28.0, 45.4, and 49.7. Right panel plots single-batch FlashAttention-2 decoding latency (Table 10) across 512, 1,024, and 2,048 tokens on a zero baseline: LLaMA2-7B rises from 9.2 s to 17.5 s to 35.7 s, while DiffuLLaMA-7B (T=256) takes 12.5 s at 512, beats AR at 1,024 (13.3 s), and reaches 23.5 s at 2,048 tokens (1.52x faster)."}
+
+---
+
+## Key Takeaways
+
+- **Absorbing diffusion simplifies to weighted BERT:** Under `SUBS` (zero `[MASK]` probability + carry-over unmasking), MDLM reduces discrete diffusion's continuous-time NELBO to a weighted sum of masked cross-entropy losses. For a denoiser whose predictions depend only on noise level $\gamma$ (or are time-independent), the expected bound is invariant to $\alpha_t$ (`3.30` BPD mean negative bound on OWT), while Sahoo et al.'s log-linear $\sigma$ schedule ($\alpha_t = 1 - t$) cuts per-datapoint variance `4.18×` relative to linear $\sigma$.
+- **Carry-over unmasking enables exact caching and Semi-AR generation:** A time-independent denoiser skips the next forward pass whenever zero tokens unmask—in our constructed occupancy analysis for a fixed $T$-step loop, capping $\mathbb{E}[\text{NFE}] \le \min(T, L+1)$. Empirically on an A5000 GPU, `batch size = 1` caching delivers `2.12×` wall-clock speedup at `T = 10k` over `batch size = 16` uncached MDLM (Table 10), and `L' = 512` Semi-AR decoding runs `27.7×` faster than `25`-token `SSD-LM` at `2,048` tokens (Table 5).
+- **Discrete adaptation unlocks 7B diffusion from AR checkpoints:** Preserving AR's 1-position logit shift (`+15.2` pts on `GPT2-M` `GSM8K-symbolic`, Table 3) and training with a time-embedding-free `1/t` discrete loss adapts `LLaMA2-7B` (`65B` tokens), beating `LLaMA2-7B` on fine-tuned `GSM8K*` (`63.1%` vs. `58.6%`), single-line HumanEval code infilling (`15.5%` vs. `1.7%` prefix-only), and FlashAttention-2 `2,048`-token decoding latency (`23.5 s` vs. `35.7 s`, `1.52×` faster).
+- **Remaining trade-offs:** Diffusion perplexities are variational upper bounds still above exact AR perplexity on in-domain web text (`≤ 23.00` vs. `20.86` LM1B), factual recall drops under short continual pretraining (`TriviaQA 18.5%` vs. `45.4%`), latency wins depend on the attention kernel (vanilla attention reverses the `2,048`-token result), and shrinking $T$ too far (`T = 32 -> 8`) hurts accuracy.
+
+## Primary Sources
+
+- **Course schedule:** [CMU CS11-711 Advanced NLP (Fall 2025), Class #27 (`11/25/2025`, Guest Lecture: Andre He — Advanced Modeling: Diffusion)](https://cmu-l3.github.io/anlp-fall2025/#schedule) *(23rd lecture row; no slide deck or video linked on the schedule entry)*
+- **Main reading 1:** Subham Sekhar Sahoo, Marianne Arriola, Yair Schiff, Aaron Gokaslan, Edgar Marroquin, Justin T. Chiu, Alexander Rush, and Volodymyr Kuleshov (2024), [*Simple and Effective Masked Diffusion Language Models* (`MDLM`, NeurIPS 2024, `arXiv:2406.07524`)](https://arxiv.org/abs/2406.07524)
+- **Main reading 2:** Shansan Gong, Shivam Agarwal, Yizhe Zhang, Jiacheng Ye, Lin Zheng, Mukai Li, Chenxin An, Peilin Zhao, Wei Bi, Hao Peng, Jiawei Han, and Lingpeng Kong (2024), [*Scaling Diffusion Language Models via Adaptation from Autoregressive Models* (`DiffuLLaMA`, ICLR 2025, `arXiv:2410.17891`)](https://arxiv.org/abs/2410.17891)
