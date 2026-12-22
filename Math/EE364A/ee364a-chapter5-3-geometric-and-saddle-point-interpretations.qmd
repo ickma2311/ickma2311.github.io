@@ -1,0 +1,313 @@
+---
+title: "EE 364A (Convex Optimization): Chapter 5.3–5.4 — Geometric, Multicriterion, and Saddle-Point Interpretations of Duality"
+author: "Chao Ma"
+date: "2026-12-18"
+categories: [Convex Optimization, Lagrange Duality, Geometric Interpretation, Saddle-Point, Game Theory, Shadow Prices]
+description: "How supporting hyperplanes on the epigraph set A, Pareto scalarization, continuous zero-sum minimax games, and economic shadow prices all provide equivalent lenses on the Lagrange dual problem and the optimal duality gap p* - d*."
+toc: true
+lightbox: true
+format:
+  html:
+    code-fold: false
+    include-in-header:
+      text: |
+        <style>
+        .math.display { display:block; max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.35em 0; }
+        main p, main li { overflow-wrap:anywhere; }
+        </style>
+image: "ee364a-ch5-3-assets/four-lenses-of-lagrange-duality.png"
+resources:
+  - ee364a-ch5-3-assets/create_figures.py
+  - ee364a-ch5-3-assets/manifest.json
+  - ee364a-ch5-3-assets/four-lenses-of-lagrange-duality.svg
+  - ee364a-ch5-3-assets/exercise-5-22-geometry-catalog.svg
+  - ee364a-ch5-3-assets/saddle-point-and-shadow-price.svg
+---
+
+In [Chapter 5.2](ee364a-chapter5-2-lagrange-dual-problem.qmd), we formulated the Lagrange dual problem $\max_{\lambda \succeq 0,\, \nu \in \mathbb{R}^p} g(\lambda, \nu)$, proved weak duality $d^\star \le p^\star$, and sketched why Slater's constraint qualification forces strong duality $d^\star = p^\star$ for convex problems. Yet algebraic inequalities alone do not answer a deeper conceptual question: **what does the optimal duality gap $p^\star - d^\star$ (when defined) actually measure, and why can strong duality still fail—or hold without a finite optimal multiplier $\lambda^\star$—even when a problem is convex?**
+
+Boyd & Vandenberghe answer that question across **Sections 5.3 and 5.4** (*Convex Optimization*, Book pp. 232–241 / [`bv_cvxbook.pdf`, pp. 246–255](https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf#page=246)) through **four equivalent lenses**: supporting hyperplanes on the epigraph set $\mathcal{A}$ (§5.3.1–5.3.2; also in Slides 5.16–5.17, [`bv_cvxslides.pdf`, pp. 170–171](https://stanford.edu/~boyd/cvxbook/bv_cvxslides.pdf#page=170)), multicriterion Pareto scalarization (§5.3.3, book), continuous zero-sum minimax games (§5.4.1–5.4.3, book), and economic shadow prices (§5.4.4, book, previewed in Lecture 8). Every lens maps the exact same inequality $d^\star \le p^\star$ to a concrete geometric, strategic, or financial meaning.
+
+<iframe width="100%" height="415" src="https://www.youtube.com/embed/FJVmflArCXc" title="Stanford EE 364A Lecture 8: Duality (Prof. Stephen Boyd)" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+
+*Official Stanford Engineering Everywhere / Stanford Online EE 364A Lecture 8 video (`FJVmflArCXc`, published July 8, 2008, ~1 hr 16 min). Relevant transcript timestamps: `[02:36]`–`[06:00]` dual variables as prices and penalty rates, `[1:04:07]`–`[1:09:20]` geometric interpretation on the achievable set $\mathcal{G}$ (with `[1:06:28]`–`[1:07:21]` rolling contact and positive duality gap), `[1:10:15]`–`[1:10:35]` bi-criterion Pareto boundary, `[1:10:37]`–`[1:10:42]` convexity of the epigraph set $\mathcal{A}$, and `[1:10:45]`–`[1:10:55]` Slater's left-half-plane condition.*
+
+![Four Equivalent Lenses Expose What a Duality Gap Measures. Author synthesis of Boyd & Vandenberghe §§5.3–5.4 showing supporting hyperplanes on epigraph $\mathcal{A}$ (Panel 1 plots constructed Example B with $p^\star = 3$ and $d^\star = 2$), multicriterion Pareto scalarization (Ch. 4.7), continuous zero-sum minimax games, and economic shadow prices.](ee364a-ch5-3-assets/four-lenses-of-lagrange-duality.png){fig-alt="Four-panel textbook schematic titled Four Equivalent Lenses Expose What a Duality Gap Measures synthesizing Boyd and Vandenberghe Sections 5.3 and 5.4. Panel 1 plots the constructed nonconvex arch t=4-(u+1)^2 and shaded epigraph A, showing its exact optimal supporting chord t+2u=2 crossing u=0 at d*=2 directly below p*=3 with a labeled Gap = 1 bracket; in general, the gap is the vertical drop from p* to the supremum of valid dual intercepts. Panel 2 plots an analytical convex Pareto frontier on the same epigraph A with exact tangent line and inward normal (lambda, 1), showing (lambda, 1)^T F(x) = L(x, lambda) with relative cost weight lambda_i. Panel 3 diagrams the zero-sum minimax game between Player 1 (x) and Player 2 (lambda >= 0), where d* <= p* measures the value of knowing the opponent's move. Panel 4 compares a hard-limit firm (cost p*) with a rental market at price lambda (cost g(lambda) <= p*), where attained lambda* with p*=d* are shadow prices."}
+
+---
+
+## 1. Geometric Lens: Achievable Set $\mathcal{G}$ vs. Epigraph Set $\mathcal{A}$ (§5.3.1)
+
+Consider the standard optimization problem over domain $\mathcal{D} = \bigcap_{i=0}^m \mathrm{dom}\, f_i \cap \bigcap_{i=1}^p \mathrm{dom}\, h_i \subseteq \mathbb{R}^n$:
+$$
+\begin{aligned}
+\text{minimize} \quad & f_0(x) \\
+\text{subject to} \quad & f_i(x) \le 0, \quad i = 1, \dots, m, \\
+& h_i(x) = 0, \quad i = 1, \dots, p.
+\end{aligned}
+$$
+Even if $x$ lives in $100$ dimensions, duality collapses the entire problem into the space of **constraint and objective values** $\mathbb{R}^m \times \mathbb{R}^p \times \mathbb{R}$ (Book p. 232 / PDF p. 246, Eq. 5.36; Slide 5.16, PDF p. 170; Lecture `[1:04:07]`):
+$$
+\mathcal{G} = \big\{(f_1(x), \dots, f_m(x),\, h_1(x), \dots, h_p(x),\, f_0(x)) \in \mathbb{R}^m \times \mathbb{R}^p \times \mathbb{R} \;\big|\; x \in \mathcal{D}\big\}.
+$$
+Every point $(u, v, t) \in \mathcal{G}$ records one achievable vector of inequality values $u \in \mathbb{R}^m$, equality residuals $v \in \mathbb{R}^p$, and objective cost $t \in \mathbb{R}$.
+
+### Primal Optimum and Dual Supporting Hyperplanes on $\mathcal{G}$
+
+In terms of $\mathcal{G}$, primal feasibility means $u \preceq 0$ and $v = 0$, so:
+$$
+p^\star = \inf \{t \mid (u, v, t) \in \mathcal{G},\; u \preceq 0,\; v = 0\}.
+$$
+Evaluating the dual function $g(\lambda, \nu)$ minimizes the affine functional $(\lambda, \nu, 1)^\top (u, v, t) = \lambda^\top u + \nu^\top v + t$ over $\mathcal{G}$:
+$$
+g(\lambda, \nu) = \inf \{(\lambda, \nu, 1)^\top (u, v, t) \mid (u, v, t) \in \mathcal{G}\}.
+$$
+When $g(\lambda, \nu)$ is finite, the halfspace inequality
+$$
+(\lambda, \nu, 1)^\top (u, v, t) \ge g(\lambda, \nu) \quad \forall (u, v, t) \in \mathcal{G}
+$$
+defines a **nonvertical supporting hyperplane** to $\mathcal{G}$ (nonvertical because the $t$-component of the normal vector $(\lambda, \nu, 1)$ is $1 \neq 0$; note that this hyperplane bounds $\mathcal{G}$ tightly from below as an infimum, even if no attained point of $\mathcal{G}$ touches it directly). For a single inequality constraint ($m = 1, p = 0$), the boundary line is $t = -\lambda u + g(\lambda)$: it has **slope $-\lambda$** and crosses the vertical axis $u = 0$ at height **$t = g(\lambda)$** (Book Fig. 5.3, p. 233; Lecture `[1:05:31]`–`[1:06:10]`).
+
+Weak duality drops out in two lines whenever $\lambda \succeq 0$, because $u \preceq 0$ and $v = 0$ imply $\lambda^\top u + \nu^\top v \le 0$, hence $t \ge (\lambda, \nu, 1)^\top (u, v, t)$:
+$$
+p^\star = \inf \{t \mid (u, v, t) \in \mathcal{G},\; u \preceq 0,\; v = 0\}
+\ge \inf \{(\lambda, \nu, 1)^\top (u, v, t) \mid (u, v, t) \in \mathcal{G},\; u \preceq 0,\; v = 0\}
+\ge \inf \{(\lambda, \nu, 1)^\top (u, v, t) \mid (u, v, t) \in \mathcal{G}\}
+= g(\lambda, \nu).
+$$
+Maximizing $g(\lambda)$ over $\lambda \ge 0$ means tilting the supporting line across every nonpositive slope $-\lambda \le 0$ and pushing its $u = 0$ intercept as high as possible. Whenever $p^\star - d^\star$ is defined, the **optimal duality gap $p^\star - d^\star$ measures the vertical distance from $(0, p^\star)$ down to the supremum of all valid dual intercepts $g(\lambda, \nu)$**. That distance can be strictly positive either because of an inward nonconvex dent in $\mathcal{G}$ around $u = 0$ (Book Fig. 5.4, p. 233; Lecture `[1:06:28]`–`[1:07:21]`) or because of a vertical boundary jump even in a convex problem (as in Exercise 5.21 below).
+
+### Why We Pass from $\mathcal{G}$ to the Epigraph Set $\mathcal{A}$
+
+As Boyd emphasizes in Lecture `[1:09:25]`–`[1:10:02]`, **even for a convex optimization problem, the set $\mathcal{G}$ itself is generally NOT convex!** A one-line check proves it: in Exercise 5.22(a) ($\min x$ subject to $x^2 - 1 \le 0$), $\mathcal{G} = \{(x^2 - 1, x) \mid x \in \mathbb{R}\}$ is the one-dimensional parabola $u = t^2 - 1$, which contains $(-1, 0)$ and $(0, 1)$ without containing their midpoint $(-0.5, 0.5)$.
+
+To recover convexity without changing either $p^\star$ or $g(\lambda, \nu)$ for $\lambda \succeq 0$, we add all "worse" points—larger inequality values and larger objective values—forming the **epigraph variation** $\mathcal{A} \subseteq \mathbb{R}^m \times \mathbb{R}^p \times \mathbb{R}$ (Book pp. 232–234 / PDF pp. 246–248, Eq. 5.37, Fig. 5.5; Slide 5.17, PDF p. 171; Lecture `[1:10:37]`–`[1:10:42]`):
+$$
+\mathcal{A} = \mathcal{G} + \big(\mathbb{R}_+^m \times \{0\} \times \mathbb{R}_+\big)
+= \big\{(u, v, t) \;\big|\; \exists\, x \in \mathcal{D},\; f_i(x) \le u_i\;(i=1,\dots,m),\; h_i(x) = v_i\;(i=1,\dots,p),\; f_0(x) \le t\big\}.
+$$
+
+**Proof that $\mathcal{A}$ is convex for any convex problem.** Suppose $f_0, \dots, f_m$ are convex, $h(x) = Ax - b$ is affine, and $\mathcal{D}$ is convex. Take $(u^{(1)}, v^{(1)}, t^{(1)}), (u^{(2)}, v^{(2)}, t^{(2)}) \in \mathcal{A}$ with witnesses $x^{(1)}, x^{(2)} \in \mathcal{D}$, and any $\theta \in [0, 1]$. Set $x_\theta = \theta x^{(1)} + (1-\theta)x^{(2)} \in \mathcal{D}$. By convexity of each $f_i$ ($i = 0, \dots, m$) and affineness of $h$:
+$$
+f_i(x_\theta) \le \theta f_i(x^{(1)}) + (1-\theta) f_i(x^{(2)}) \le \theta u_i^{(1)} + (1-\theta) u_i^{(2)}, \qquad
+A x_\theta - b = \theta v^{(1)} + (1-\theta) v^{(2)}, \qquad
+f_0(x_\theta) \le \theta t^{(1)} + (1-\theta) t^{(2)}.
+$$
+Hence $\theta(u^{(1)}, v^{(1)}, t^{(1)}) + (1-\theta)(u^{(2)}, v^{(2)}, t^{(2)}) \in \mathcal{A}$. Passing from $\mathcal{G}$ to $\mathcal{A}$ preserves both optimal values:
+$$
+p^\star = \inf \{t \mid (0, 0, t) \in \mathcal{A}\}, \qquad
+g(\lambda, \nu) = \inf \{(\lambda, \nu, 1)^\top (u, v, t) \mid (u, v, t) \in \mathcal{A}\} \quad (\forall\, \lambda \succeq 0),
+$$
+because adding any $\Delta u \succeq 0$ and $\Delta t \ge 0$ can only increase $\lambda^\top u + t$ when $\lambda \succeq 0$. Moreover, **every nonvertical supporting hyperplane $(\lambda, \nu, 1)^\top (u, v, t) \ge \alpha$ to $\mathcal{A}$ automatically satisfies $\lambda \succeq 0$**: if any $\lambda_k < 0$, sending $u_k \to +\infty$ along the ray in $\mathcal{A}$ drives $\lambda^\top u + \nu^\top v + t \to -\infty$, contradicting the finite lower bound $\alpha$. Consequently, whenever $p^\star$ is finite, $(0, 0, p^\star) \in \mathrm{bd}\,\mathcal{A}$, and **strong duality with dual attainment holds if and only if $\mathcal{A}$ admits a nonvertical supporting hyperplane at $(0, 0, p^\star)$** (Book p. 234 / PDF p. 248, Eq. 5.38; note that Boyd's informal wording at Eq. 5.38 refers to equality for some dual-feasible $(\lambda, \nu)$, whereas Exercise 5.22(b) below shows $p^\star = d^\star$ can still hold via a sequence of steepening lines without any finite supporting slope).
+
+---
+
+## 2. Subtle Boundaries of Strong Duality: Exercise 5.22 Catalog (§5.3.2 & Ex. 5.22)
+
+In [Chapter 5.2 (§5)](ee364a-chapter5-2-lagrange-dual-problem.qmd), we walked through the separating-hyperplane proof of Slater's theorem (Book §5.3.2, pp. 234–236 / PDF pp. 248–250, Eqs. 5.39–5.42, Fig. 5.6; Lecture `[1:10:45]`–`[1:10:55]`). Formally, **Slater's condition** for a convex problem requires a point $\tilde{x} \in \mathrm{relint}\,\mathcal{D}$ satisfying $f_i(\tilde{x}) < 0$ ($i = 1, \dots, m$) and $A\tilde{x} = b$. To keep the separation argument concise, Boyd's §5.3.2 proof assumes finite $p^\star$ (if $p^\star = -\infty$, weak duality immediately forces $d^\star = -\infty$ with no finite dual certificate) together with two simplifying hypotheses: $\mathrm{int}\,\mathcal{D} \neq \emptyset$ (so $\mathrm{relint}\,\mathcal{D} = \mathrm{int}\,\mathcal{D}$) and $\mathrm{rank}\,A = p$. Separating $\mathcal{A}$ from the open ray $\mathcal{B} = \{(0, 0, s) \mid s < p^\star\}$ yields a nonzero normal $(\tilde{\lambda}, \tilde{\nu}, \mu)$ with $\tilde{\lambda} \succeq 0$ and $\mu \ge 0$; Slater's strict point plus full row rank of $A$ force $\mu > 0$ (without $\mathrm{rank}\,A = p$, a redundant equality such as $0 = 0$ would allow a vertical separator with $\mu = 0$ in the equality direction), certifying **both** $d^\star = p^\star$ and finite dual attainment at $(\lambda^\star, \nu^\star) = (\tilde{\lambda}/\mu, \tilde{\nu}/\mu)$.
+
+What happens right at the boundary when Slater fails—or when convexity fails? **Textbook Exercise 5.22** (Book p. 280 / PDF p. 294) maps out six surgical one-dimensional cases that separate **convexity**, **Slater's condition**, **strong duality ($p^\star = d^\star$)**, and **dual attainment (finite $\lambda^\star$)**:
+
+![Convexity of Epigraph $\mathcal{A}$ Does Not Guarantee Dual Attainment. Exact analytical geometry for Textbook Exercise 5.22(a),(b),(c),(e),(f) from Boyd & Vandenberghe (Book p. 280), plotting $\mathcal{G}$, hatched epigraph $\mathcal{A}$ (Panel D: $\mathcal{A}_+$ for $x \ge 0$), and supporting lines $t + \lambda u = g(\lambda)$.](ee364a-ch5-3-assets/exercise-5-22-geometry-catalog.png){fig-alt="Four-panel chart titled Convexity of Epigraph A Does Not Guarantee Dual Attainment plotting exact textbook Exercise 5.22 cases from Boyd and Vandenberghe Book p. 280. Panel A plots Ex. 5.22(a) min x s.t. x^2-1<=0: nonconvex parabola G u=t^2-1 with hatched convex epigraph A, Slater point (-1,0), and unique line lambda*=0.5 hitting (0,-1) (p*=d*=-1). Panel B plots Ex. 5.22(b) min x s.t. x^2<=0: Slater fails, G touches u=0 vertically at (0,0), and lines lambda=0.5, 1.5, 4.0 give g=-0.50, -0.17, -0.06 approaching 0 as lambda -> infinity (gap 0, no finite lambda*). Panel C plots Ex. 5.22(c) min x s.t. |x|<=0: Slater fails, yet the sharp corner u=|t| admits nonvertical support for every lambda* >= 1 (p*=d*=0). Panel D compares Ex. 5.22(e) on D=R (dashed cubic crossing the candidate support at (3,-8) and plunging to -infinity, giving d*=-infinity) against Ex. 5.22(f) on D=R+ (hatched A+, p*=d*=1 at lambda*=3)."}
+
+### Exact Derivations for All Six Cases of Exercise 5.22
+
+- **5.22(a) $\min x$ s.t. $x^2 - 1 \le 0$ ($\mathcal{D} = \mathbb{R}$):** Convex; feasible set $[-1, 1]$ gives $p^\star = -1$ at $x^\star = -1$. Slater holds at $\tilde{x} = 0$ ($f_1(0) = -1 < 0$). The Lagrangian $L(x, \lambda) = x + \lambda(x^2 - 1)$ has minimizer $x = -1/(2\lambda)$ for $\lambda > 0$, giving $g(\lambda) = -\lambda - \frac{1}{4\lambda}$ (and $g(0) = -\infty$). Setting $g'(\lambda) = -1 + \frac{1}{4\lambda^2} = 0$ yields the unique dual optimum $\lambda^\star = \frac{1}{2}$ with $d^\star = -1 = p^\star$. Even though $\mathcal{G} = \{(t^2-1, t)\}$ is nonconvex, $\mathcal{A}$ is convex and smoothly supported at $(0, -1)$ (Figure 2A).
+- **5.22(b) $\min x$ s.t. $x^2 \le 0$ ($\mathcal{D} = \mathbb{R}$):** Convex; the only feasible point is $x = 0$, so $p^\star = 0$ and Slater fails. Minimizing $L(x, \lambda) = x + \lambda x^2$ gives $g(\lambda) = -\frac{1}{4\lambda}$ for $\lambda > 0$ (and $g(0) = -\infty$). Thus $d^\star = \sup_{\lambda > 0} \left(-\frac{1}{4\lambda}\right) = 0 = p^\star$: **strong duality still holds, yet no finite $\lambda^\star$ attains the dual optimum!** Geometrically, $\mathcal{A}$ sits in $u \ge 0$ with a **vertical tangent** at $(0, 0)$, so supporting lines $t = -\lambda u - \frac{1}{4\lambda}$ must steepen without bound ($\lambda \to \infty$) to push their $u = 0$ intercept toward $0$ (Figure 2B).
+- **5.22(c) $\min x$ s.t. $|x| \le 0$ ($\mathcal{D} = \mathbb{R}$):** Convex; again only $x = 0$ is feasible ($p^\star = 0$) and Slater fails. Yet minimizing $L(x, \lambda) = x + \lambda|x|$ yields $g(\lambda) = 0$ for every $\lambda \ge 1$ (and $-\infty$ for $\lambda < 1$). Here **strong duality holds AND the dual optimum is attained at every $\lambda^\star \ge 1$**, because the sharp V-corner $u = |t|$ has finite left-and-right slopes allowing a whole fan of nonvertical supporting lines at $(0, 0)$ (Figure 2C).
+- **5.22(d) $\min x$ s.t. $f_1(x) \le 0$ ($\mathcal{D} = \mathbb{R}$), where $f_1(x) = -x+2\;(x \ge 1),\; x\;(-1 \le x \le 1),\; -x-2\;(x \le -1)$:** **Nonconvex** continuous piecewise-linear constraint whose feasible set is disconnected: $[-2, 0] \cup [2, \infty)$, so $p^\star = -2$ at $x^\star = -2$. In the $(u, t)$ plane, $\mathcal{G}$ consists of the ray $u + t = -2$ ($t \le -1$), the segment $t = u$ ($-1 \le t \le 1$), and the ray $u + t = 2$ ($t \ge 1$); therefore the epigraph $\mathcal{A}$ has lower boundary $t \ge 2 - u$ for $u < -1$ and $t \ge -2 - u$ for $u \ge -1$ (a step drop of $4$ at $u = -1$). Checking the tails of $L(x, \lambda) = x + \lambda f_1(x)$: for $x \ge 1$, $(1-\lambda)x + 2\lambda$ is bounded below iff $\lambda \le 1$; for $x \le -1$, $(1-\lambda)x - 2\lambda$ is bounded below iff $\lambda \ge 1$. Hence $\mathrm{dom}\, g = \{1\}$ is a single point! At $\lambda = 1$, $L(x, 1) = -2$ on $(-\infty, -1]$, $2x \in [-2, 2]$ on $[-1, 1]$, and $+2$ on $[1, \infty)$, giving $g(1) = -2 = p^\star$. Thus **a nonconvex problem can still achieve strong duality and dual attainment** when a single line ($u + t = -2$) globally supports $\mathcal{G}$.
+- **5.22(e) $\min x^3$ s.t. $-x + 1 \le 0$ ($\mathcal{D} = \mathbb{R}$):** Nonconvex ($x^3$ is concave on $x < 0$); feasible $x \ge 1$ gives $p^\star = 1$. For every $\lambda \ge 0$, sending $x \to -\infty$ drives $L(x, \lambda) = x^3 - \lambda x + \lambda \to -\infty$, so $g(\lambda) = -\infty$ identically and $d^\star = -\infty$ (**infinite duality gap**). In Figure 2D, the extra $x < 0$ branch ($t = (1-u)^3$ for $u > 1$) crosses the $\lambda = 3$ candidate support line at $(3, -8)$ and plunges below it for all $u > 3$—defeating every finite slope $-\lambda$.
+- **5.22(f) $\min x^3$ s.t. $-x + 1 \le 0$ ($\mathcal{D} = \mathbb{R}_+$):** Simply restricting the domain to $\mathcal{D} = \mathbb{R}_+$ makes $x^3$ convex! Slater holds (e.g., $\tilde{x} = 2$). Minimizing $x^3 - \lambda x + \lambda$ over $x \ge 0$ sets $3x^2 = \lambda \implies x = \sqrt{\lambda/3}$, yielding $g(\lambda) = \lambda - 2(\lambda/3)^{3/2}$ for $\lambda \ge 0$. Setting $g'(\lambda) = 1 - \sqrt{\lambda/3} = 0$ to maximize $g$ gives $\lambda^\star = 3$ and $d^\star = 3 - 2(1) = 1 = p^\star$ (Figure 2D solid steel curve and hatched $\mathcal{A}_+$).
+
+| Exercise Case | Problem | Convex? | Slater / Strict Feas.? | $p^\star$ | $d^\star$ | Dual Attained? | Geometric Mechanism in $(u, t)$ |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **5.22(a)** | $\min x$ s.t. $x^2 - 1 \le 0$ | Yes | Yes ($x=0$) | $-1$ | $-1$ | Yes ($\lambda^\star = 0.5$) | Nonconvex parabola $\mathcal{G}$, convex $\mathcal{A}$ crossing $u < 0$ |
+| **5.22(b)** | $\min x$ s.t. $x^2 \le 0$ | Yes | No | $0$ | $0$ | **No** ($\lambda \to \infty$) | Convex $\mathcal{A}$ in $u \ge 0$ with vertical tangent at $(0, 0)$ |
+| **5.22(c)** | $\min x$ s.t. $\|x\| \le 0$ | Yes | No | $0$ | $0$ | Yes ($\forall \lambda^\star \ge 1$) | Convex $\mathcal{A}$ in $u \ge 0$ with sharp corner at $(0, 0)$ |
+| **5.22(d)** | $\min x$ s.t. piecewise $f_1(x) \le 0$ | **No** | N/A (nonconvex; strict pt $x=-1$) | $-2$ | $-2$ | Yes ($\lambda^\star = 1$) | Nonconvex $\mathcal{G}$, yet line $u + t = -2$ globally supports $\mathcal{G}$ |
+| **5.22(e)** | $\min x^3$ s.t. $-x + 1 \le 0$ ($\mathcal{D}=\mathbb{R}$) | **No** | N/A (nonconvex; strict pt $x=2$) | $1$ | $-\infty$ | No (infeasible dual) | Cubic tail crosses support at $(3,-8)$ and drops to $-\infty$ |
+| **5.22(f)** | $\min x^3$ s.t. $-x + 1 \le 0$ ($\mathcal{D}=\mathbb{R}_+$) | Yes | Yes ($x=2$) | $1$ | $1$ | Yes ($\lambda^\star = 3$) | Domain restriction restores convexity of $\mathcal{A}_+$ |
+| **5.21** *(Ch. 5.2)* | $\min e^{-x}$ s.t. $x^2/y \le 0$ ($y > 0$) | Yes | No | $1$ | $0$ | Yes ($\forall \lambda^\star \ge 0$) | Convex $\mathcal{A}$ with vertical jump at $u = 0$ leaves gap $1$ |
+
+*Takeaway:* Slater's condition is **sufficient, not necessary** for strong duality (`5.22b`, `5.22c`), and strong duality alone does **not** guarantee dual attainment (`5.22b`). What Slater guarantees for convex problems with finite $p^\star$ is the stronger paired package: **zero gap AND finite attainment of $(\lambda^\star, \nu^\star)$**.
+
+---
+
+## 3. Multicriterion / Pareto Scalarization Lens (§5.3.3)
+
+Now drop equality constraints and consider the inequality-constrained problem (Book pp. 236–237 / PDF pp. 250–251, Eqs. 5.43–5.44; Lecture `[1:10:15]`–`[1:10:35]`):
+$$
+\text{minimize}\quad f_0(x) \qquad \text{subject to}\quad f_i(x) \le 0,\quad i = 1, \dots, m.
+$$
+Compare this directly with the **unconstrained multicriterion (vector) optimization problem** from [Chapter 4.7](ee364a-chapter4-7-vector-optimization.qmd):
+$$
+\text{minimize (with respect to }\mathbb{R}_+^{m+1}\text{)}\quad F(x) = \big(f_1(x), \dots, f_m(x),\, f_0(x)\big).
+$$
+In scalarization (§4.7.4), we pick a **strictly positive** weight vector $\tilde{\lambda} \in \mathbb{R}_{++}^{m+1}$ and minimize the scalar objective $\tilde{\lambda}^\top F(x)$; any attained minimizer is guaranteed to be **Pareto optimal**. Because scaling $\tilde{\lambda}$ by any positive constant leaves minimizers unchanged, any weight vector with positive $f_0$-component can be normalized by setting its last coordinate to $1$, writing $\tilde{\lambda} = (\lambda, 1)$ with $\lambda \in \mathbb{R}_{++}^m$:
+$$
+\tilde{\lambda}^\top F(x) = f_0(x) + \sum_{i=1}^m \lambda_i f_i(x) = L(x, \lambda).
+$$
+Taking the infimum over $x \in \mathcal{D}$ on both sides yields the dual function:
+$$
+\inf_{x \in \mathcal{D}} \tilde{\lambda}^\top F(x) = \inf_{x \in \mathcal{D}} L(x, \lambda) = g(\lambda).
+$$
+**Minimizing the Lagrangian for a fixed multiplier $\lambda \succ 0$ is literally scalarization of the unconstrained multicriterion problem $F(x)$!** (Boundary weights with some $\lambda_i = 0$ guarantee weak Pareto optimality—and strict Pareto optimality when the minimizer is unique—while a supporting normal whose $f_0$-component is $0$ cannot be normalized to $(\lambda, 1)$, corresponding precisely to a vertical separating hyperplane!) Even more remarkably, the achievable-or-worse set $\mathcal{A} = \{t \in \mathbb{R}^{m+1} \mid \exists x \in \mathcal{D},\; f_i(x) \le t_i,\; i = 0, \dots, m\}$ used in Chapter 4.7 (Book p. 180 / PDF p. 194, Eq. 4.62) to prove that every Pareto optimal point of a convex vector problem is supported by a nonnegative weight vector is the **exact same epigraph set $\mathcal{A}$** defined in Eq. 5.37.
+
+This identification gives an immediate interpretation of the dual vector $\lambda$:
+
+- Fixing the $f_0$ weight to $1$ turns each $\lambda_i$ into the **relative cost weight of constraint $f_i$ measured in units of the objective $f_0$** (connecting to local marginal sensitivity only under the additional differentiability and perturbation sign conventions of §5.6).
+- Sweeping $\lambda \succ 0$ rolls a supporting hyperplane around the supported lower-left **Pareto frontier** of $\mathcal{A}$ (Figure 1, Panel 2).
+- A positive duality gap $p^\star - d^\star > 0$ means $(0, p^\star)$ sits strictly above the supremum of all scalarized linear lower bounds evaluated at $u = 0$—whether due to a nonconvex dent in the frontier or a vertical jump without Slater (`Ex. 5.21`).
+
+---
+
+## 4. Max-Min Characterization and Saddle-Point Equivalence (§5.4.1–5.4.2)
+
+Section 5.4 reformulates primal and dual optimization into a completely symmetric two-variable problem (Book pp. 237–239 / PDF pp. 251–253, Eqs. 5.45–5.47). As in Boyd & Vandenberghe, we first work without equality constraints and note the immediate extension to $\nu \in \mathbb{R}^p$.
+
+### Primal and Dual as Swapped Order of $\inf$ and $\sup$
+
+For any $x \in \mathcal{D}$, take the supremum of the Lagrangian over all nonnegative multipliers $\lambda \succeq 0$:
+$$
+\sup_{\lambda \succeq 0} L(x, \lambda)
+= \sup_{\lambda \succeq 0} \left(f_0(x) + \sum_{i=1}^m \lambda_i f_i(x)\right)
+= \begin{cases}
+f_0(x) & \text{if } f_i(x) \le 0,\; i = 1, \dots, m, \\
++\infty & \text{otherwise.}
+\end{cases}
+$$
+*Verification:* If $f_k(x) > 0$ for some index $k$, setting $\lambda_k \to +\infty$ with all other $\lambda_j = 0$ sends $L(x, \lambda) \to +\infty$. Conversely, if $f_i(x) \le 0$ for every $i$, then every term $\lambda_i f_i(x) \le 0$, so the supremum is attained at $\lambda = 0$ with value $f_0(x)$.
+
+Minimizing over $x \in \mathcal{D}$ therefore recovers the exact primal optimal value $p^\star$, while reversing the order of operations is the definition of $d^\star$:
+$$
+p^\star = \inf_{x \in \mathcal{D}} \sup_{\lambda \succeq 0} L(x, \lambda), \qquad
+d^\star = \sup_{\lambda \succeq 0} \inf_{x \in \mathcal{D}} L(x, \lambda).
+$$
+*(With equality constraints $h_i(x) = 0$, taking $\sup_{\lambda \succeq 0,\, \nu \in \mathbb{R}^p} L(x, \lambda, \nu)$ works identically: if $h_j(x) \neq 0$, sending $\nu_j \to \mathrm{sign}(h_j(x)) \cdot \infty$ drives $L \to +\infty$, leaving $f_0(x)$ on the feasible set and $+\infty$ outside it.)*
+
+Thus **weak duality** is the inequality (Eq. 5.45):
+$$
+\sup_{\lambda \succeq 0} \inf_{x \in \mathcal{D}} L(x, \lambda) \;\le\; \inf_{x \in \mathcal{D}} \sup_{\lambda \succeq 0} L(x, \lambda),
+$$
+and **strong duality** means we can **commute $\inf_x$ and $\sup_{\lambda \succeq 0}$ without changing the value**.
+
+### Proof of the Universal Weak Max-Min Inequality (Eq. 5.46 & Exercise 5.24)
+
+This inequality needs **zero** assumptions on $f$, $W$, or $Z$: for **any** function $f : \mathbb{R}^n \times \mathbb{R}^m \to \mathbb{R}$ and any nonempty sets $W \subseteq \mathbb{R}^n$, $Z \subseteq \mathbb{R}^m$:
+$$
+\sup_{z \in Z} \inf_{w \in W} f(w, z) \;\le\; \inf_{w \in W} \sup_{z \in Z} f(w, z).
+$$
+*Proof (4 lines):* For every fixed $w' \in W$ and $z' \in Z$, we have $\inf_{w \in W} f(w, z') \le f(w', z') \le \sup_{z \in Z} f(w', z)$. Because the left-hand side does not depend on $w'$, take the infimum over $w' \in W$: $\inf_{w \in W} f(w, z') \le \inf_{w' \in W} \sup_{z \in Z} f(w', z)$. Because the right-hand side does not depend on $z'$, take the supremum over $z' \in Z$: $\sup_{z' \in Z} \inf_{w \in W} f(w, z') \le \inf_{w' \in W} \sup_{z \in Z} f(w', z)$. $\blacksquare$
+
+When equality holds (Eq. 5.47), $f$ (with $W, Z$) is said to satisfy the **strong max-min property** or **saddle-point property**.
+
+### Saddle-Point Equivalence Theorem (§5.4.2)
+
+A pair $(\tilde{w}, \tilde{z}) \in W \times Z$ is a **saddle point** of $f$ over $W \times Z$ if
+$$
+f(\tilde{w}, z) \;\le\; f(\tilde{w}, \tilde{z}) \;\le\; f(w, \tilde{z}) \qquad \forall\, w \in W,\; z \in Z.
+$$
+Equivalently, $\tilde{w}$ minimizes $f(\cdot, \tilde{z})$ over $W$ AND $\tilde{z}$ maximizes $f(\tilde{w}, \cdot)$ over $Z$.
+
+**Theorem (Saddle Points of the Lagrangian, Book pp. 238–239 / PDF pp. 252–253).** A pair $(x^\star, \lambda^\star) \in \mathcal{D} \times \mathbb{R}_+^m$ is a saddle point of $L(x, \lambda)$ if and only if $x^\star$ is primal optimal, $\lambda^\star$ is dual optimal, and strong duality $p^\star = d^\star$ holds. *(With equality constraints, the exact same theorem and proof hold with the maximizing variable taken as $(\lambda, \nu) \in \mathbb{R}_+^m \times \mathbb{R}^p$.)*
+
+*Proof ($\Rightarrow$):* Suppose $(x^\star, \lambda^\star)$ is a saddle point of $L$. Then:
+$$
+\inf_{x \in \mathcal{D}} \sup_{\lambda \succeq 0} L(x, \lambda)
+\;\le\; \sup_{\lambda \succeq 0} L(x^\star, \lambda)
+\;=\; L(x^\star, \lambda^\star)
+\;=\; \inf_{x \in \mathcal{D}} L(x, \lambda^\star)
+\;\le\; \sup_{\lambda \succeq 0} \inf_{x \in \mathcal{D}} L(x, \lambda).
+$$
+Combined with the weak max-min inequality, every inequality in the chain is an **equality**! Hence $p^\star = d^\star = L(x^\star, \lambda^\star)$, $\sup_{\lambda \succeq 0} L(x^\star, \lambda) = p^\star < +\infty$ (so $x^\star$ is primal feasible and primal optimal), and $g(\lambda^\star) = \inf_x L(x, \lambda^\star) = d^\star$ (so $\lambda^\star$ is dual optimal).
+
+*Proof ($\Leftarrow$):* Conversely, suppose $x^\star$ is primal optimal, $\lambda^\star \succeq 0$ is dual optimal, and $p^\star = d^\star$. For every $\lambda \succeq 0$, feasibility of $x^\star$ ($f_i(x^\star) \le 0$) implies $L(x^\star, \lambda) \le f_0(x^\star) = p^\star$. Simultaneously, for every $x \in \mathcal{D}$, $L(x, \lambda^\star) \ge g(\lambda^\star) = d^\star = p^\star$. Evaluating both sides at $(x^\star, \lambda^\star)$ pins $L(x^\star, \lambda^\star) = p^\star$, yielding $L(x^\star, \lambda) \le L(x^\star, \lambda^\star) \le L(x, \lambda^\star)$ for all $x \in \mathcal{D}$ and $\lambda \succeq 0$. $\blacksquare$
+
+---
+
+## 5. Game-Theoretic and Shadow-Price Lenses (§5.4.3–5.4.4)
+
+Once primal and dual problems are written as $\inf_x \sup_\lambda L(x, \lambda)$ and $\sup_\lambda \inf_x L(x, \lambda)$, two intuitive real-world interpretations emerge immediately.
+
+### Continuous Zero-Sum Game Interpretation (§5.4.3)
+
+Imagine a two-player continuous zero-sum game with payoff $f(w, z)$ paid by **Player 1** (choosing $w \in W$ to minimize) to **Player 2** (choosing $z \in Z$ to maximize) (Book pp. 239–240 / PDF pp. 253–254):
+
+1. **Player 1 moves first:** Player 1 picks $w \in W$; Player 2 observes $w$ and approaches (or attains) $\sup_{z \in Z} f(w, z)$. Anticipating this best response, Player 1 minimizes the worst-case payoff, yielding limiting value $\inf_{w \in W} \sup_{z \in Z} f(w, z)$ (attained when an optimal strategy exists, or approached arbitrarily closely otherwise).
+2. **Player 2 moves first:** Player 2 picks $z \in Z$; Player 1 observes $z$ and approaches (or attains) $\inf_{w \in W} f(w, z)$. Anticipating this, Player 2 maximizes her guaranteed floor, yielding limiting value $\sup_{z \in Z} \inf_{w \in W} f(w, z)$.
+
+Applying this to $f = L$, $W = \mathcal{D}$, and $Z = \mathbb{R}_+^m$:
+
+- **Weak duality ($d^\star \le p^\star$)** says it is never worse to go second (knowing your opponent's move before choosing).
+- **The optimal duality gap $p^\star - d^\star$** (when defined) is the **exact value of going second** (the information advantage of observing the opponent's move).
+- **Strong duality with an attained saddle point $(x^\star, \lambda^\star)$** means **order of play does not matter**: even if Player 1 announces $x^\star$ publicly, Player 2 cannot push the payoff above $p^\star$; even if Player 2 announces $\lambda^\star$ publicly, Player 1 cannot push the payoff below $d^\star = p^\star$.
+
+### Economic Price / Tax / Shadow-Price Interpretation (§5.4.4)
+
+Now reinterpret the same mathematics as an enterprise deciding its operating plan $x \in \mathcal{D}$ (Book pp. 240–241 / PDF pp. 254–255; Lecture `[02:36]`–`[06:00]`):
+
+- $f_0(x)$ is the operating cost (so $-f_0(x)$ is profit in dollars).
+- Each $f_i(x) \le 0$ is a hard resource or regulatory cap—for example, warehouse floor space in square meters. Under hard caps, the infimum cost is $p^\star$ (maximum profit $-p^\star$).
+- Now open a **linear rental market** at unit price $\lambda_i \ge 0$ (`$/unit`): if the firm exceeds the cap ($f_i(x) > 0$), it pays $\lambda_i f_i(x)$ to rent extra space; if it leaves slack ($f_i(x) < 0$), it rents out unused space and **receives income** $-\lambda_i f_i(x)$ (which can even make net cost negative at high prices).
+
+The firm's net cost in the rental market is literally the Lagrangian $L(x, \lambda) = f_0(x) + \sum_{i=1}^m \lambda_i f_i(x)$, so its infimum operating cost at price vector $\lambda$ is the dual function $g(\lambda)$.
+
+- **Weak duality ($g(\lambda) \le p^\star$):** Opening the market can never hurt the firm—when a hard-limit optimum $x^\star$ exists, sticking to $x^\star$ and selling unused slack already gives $g(\lambda) \le L(x^\star, \lambda) \le f_0(x^\star) = p^\star$ (and the same inequality holds for any feasible sequence approaching $p^\star$).
+- **Dual optimum ($d^\star = \sup_{\lambda \succeq 0} g(\lambda)$):** The firm's infimum cost under the **least favorable** market prices. When $p^\star - d^\star$ is defined, the duality gap is the **infimum guaranteed cost savings** the firm extracts from being allowed to buy and sell constraint slack. (In Exercise 5.22(b), savings equal $1/(4\lambda) > 0$ at every finite $\lambda > 0$, so the infimum savings is $0$ even though no finite price realizes zero savings!)
+- **Shadow prices ($\lambda^\star$ under strong duality with dual attainment):** When $d^\star = p^\star$ and a finite $\lambda^\star$ attains the dual optimum, $\lambda^\star$ is a vector of **shadow prices** at which the rental market gives the firm **zero advantage** over hard limits—there is no arbitrage to be gained by renting extra space or selling unused capacity.
+
+---
+
+## 6. Two Constructed Worked Examples: Zero-Gap Shadow Price vs. Nonconvex Arbitrage
+
+To make the saddle-point, game, and market lenses concrete, we construct two closed-form one-dimensional problems (*explicitly constructed analytical examples*, not from the textbook) and verify every number directly.
+
+![Saddle Points Eliminate Second-Mover and Market Advantages. Two constructed closed-form worked examples illustrating Boyd & Vandenberghe §5.4: Panel A plots the Lagrangian contour surface and saddle point $(2, 4)$ of the convex example; Panel B contrasts the convex dual cost touching $p^\star = 4$ at shadow price $\lambda^\star = 4$ against the full unmasked nonconvex market cost $g(\lambda) = \min(4 - \lambda, \lambda)$ with an irremovable arbitrage gap $p^\star - d^\star = 1.0$.](ee364a-ch5-3-assets/saddle-point-and-shadow-price.png){fig-alt="Two-panel mathematical figure titled Saddle Points Eliminate Second-Mover and Market Advantages showing two constructed analytical examples for Boyd and Vandenberghe Section 5.4. Panel A shows contours of L(x, lambda) = (x-4)^2 + lambda(x-2) (convex in x, affine in lambda) for the constructed convex problem min (x-4)^2 s.t. x-2 <= 0: the primal best-response valley x*(lambda)=4-lambda/2 crosses the hard capacity boundary x=2 at the exact saddle point (x*, lambda*)=(2, 4) with L=4, minimizing along x at fixed lambda*=4 while L(2, lambda)=4 is constant along x=2. Panel B compares dual market net cost g(lambda) against hard-limit cost p* with an explicit zero-cost reference line: the convex curve g(lambda)=2*lambda - lambda^2/4 touches p*=4 uniquely at shadow price lambda*=4 (zero market savings), while the full unmasked nonconvex curve min(4-lambda, lambda) peaks at d*=2 (lambda*=2, hatched gap 1.0 below p*=3) and continues through (4,0) down to (8,-4) as slack sales yield net income."}
+
+### Example A (Constructed Convex): Zero Gap at Shadow Price $\lambda^\star = 4$
+
+Suppose a firm's production cost is $f_0(x) = (x - 4)^2$ dollars (cheapest at $x = 4$ units), subject to a hard warehouse cap $f_1(x) = x - 2 \le 0$ ($\mathcal{D} = \mathbb{R}$):
+
+1. **Hard-limit primal:** Because $(x - 4)^2$ decreases on $(-\infty, 4]$, the firm operates right at capacity $x^\star = 2$, paying **$p^\star = (2 - 4)^2 = 4$**.
+2. **Rental market Lagrangian:** $L(x, \lambda) = (x - 4)^2 + \lambda(x - 2)$ (convex in $x$ and affine in $\lambda$; its joint Hessian $\begin{bmatrix}2 & 1 \\ 1 & 0\end{bmatrix}$ has determinant $-1$, giving a saddle rather than a jointly convex surface). Differentiating in $x$ gives the firm's optimal operating response $2(x - 4) + \lambda = 0 \implies x^\star(\lambda) = 4 - \frac{\lambda}{2}$.
+3. **Dual function (market cost):** Plugging $x^\star(\lambda)$ into $L$ yields
+   $$
+   g(\lambda) = \left(-\frac{\lambda}{2}\right)^2 + \lambda\left(2 - \frac{\lambda}{2}\right) = 2\lambda - \frac{1}{4}\lambda^2, \qquad \lambda \ge 0.
+   $$
+4. **Market savings & shadow price:** Notice the exact identity
+   $$
+   p^\star - g(\lambda) = 4 - \left(2\lambda - \frac{1}{4}\lambda^2\right) = \frac{1}{4}(\lambda - 4)^2 \;\ge\; 0.
+   $$
+   At any price $\lambda \neq 4$ (say $\lambda = 2$ \$/unit, where the firm rents $1$ extra unit to run at $x = 3$ and pays $1 + 2(1) = \$3$), the market saves the firm strictly positive money. At the unique **shadow price $\lambda^\star = 4$ \$/unit**, savings drop to **$0$** ($d^\star = p^\star = 4$), and $(2, 4)$ satisfies the exact saddle-point inequalities $L(2, \lambda) = 4 \le L(2, 4) = 4 \le (x - 2)^2 + 4 = L(x, 4)$ for every $x \in \mathbb{R}$ and $\lambda \ge 0$ (Figure 3A–B; along $x = 2$, $L(2, \lambda) = 4$ is constant for all $\lambda \ge 0$, while $\lambda^\star = 4$ is the unique price where $x = 2$ also minimizes $L(\cdot, \lambda)$).
+
+### Example B (Constructed Nonconvex): Irremovable Second-Mover & Market Advantage $= 1$
+
+Now replace the convex cost with an economies-of-scale concave cost $f_0(x) = 4 - x^2$ on domain $\mathcal{D} = [0, 2]$, subject to the hard cap $f_1(x) = x - 1 \le 0$:
+
+1. **Hard-limit primal (Player 1 moves first):** Over feasible $x \in [0, 1]$, $4 - x^2$ is minimized uniquely at the cap $x^\star = 1$, paying **$p^\star = 4 - 1^2 = 3$**. (In the game, if Player 1 picks any $x > 1$, Player 2 retaliates with $\lambda \to \infty$.)
+2. **Rental market dual (Player 2 moves first):** For any fixed price $\lambda \ge 0$, $L(x, \lambda) = 4 - x^2 + \lambda(x - 1)$ is strictly concave in $x$, so its minimum over $[0, 2]$ occurs at an endpoint $x \in \{0, 2\}$:
+   $$
+   L(0, \lambda) = 4 - \lambda, \qquad L(2, \lambda) = \lambda \quad\Longrightarrow\quad g(\lambda) = \min(4 - \lambda,\; \lambda).
+   $$
+   For $\lambda > 4$, $g(\lambda) = 4 - \lambda < 0$ (e.g., at $\lambda = 8$, choosing $x = 0$ sells $1$ unit of unused capacity for $\$8$ against $\$4$ operating cost, yielding net cost $-\$4$, i.e., $\$4$ profit; Figure 3B).
+3. **Optimal duality gap = exact arbitrage:** Player 2 maximizes $g(\lambda)$ by equating the two branches at **$\lambda^\star = 2$ \$/unit**, reaching **$d^\star = 2$**—still strictly below $p^\star = 3$!
+   - **Why the gap $p^\star - d^\star = 1$ cannot be priced away:** Even at the worst-case market price $\lambda^\star = 2$, the firm never runs at $x = 1$ (which costs $\$3$). Instead, it either shuts down to $x = 0$ (cost $\$4$ minus $\$2$ earned selling its $1$ unused unit $= \$2$) or doubles to $x = 2$ (cost $\$0$ plus $\$2$ paid renting $1$ extra unit $= \$2$).
+   - **All four lenses agree on the exact number $1$:** In $(u, t)$ geometry, $\mathcal{G}$ is the concave arch $t = 4 - (u+1)^2$ ($u \in [-1, 1]$), whose chord $t + 2u = 2$ connects $(-1, 4)$ to $(1, 0)$ at height $d^\star = 2$—passing exactly **$1$ unit below** $(0, p^\star) = (0, 3)$ (Figure 1, Panel 1); in the game, going second is worth exactly **$1$**; in the rental market, the firm guarantees at least **$\$1$** of arbitrage savings at *every* price $\lambda \ge 0$ (Figure 3B).
+
+---
+
+## Summary Takeaways
+
+1. **Epigraph $\mathcal{A}$ explains convexity where $\mathcal{G}$ fails:** Even for convex problems, $\mathcal{G}$ need not be convex (`Ex. 5.22a`); adding worse points produces the convex epigraph $\mathcal{A}$ (§5.3.1), every nonvertical supporting hyperplane to $\mathcal{A}$ automatically satisfies $\lambda \succeq 0$, and strong duality with finite dual attainment holds iff $\mathcal{A}$ has a nonvertical supporting hyperplane at $(0, 0, p^\star)$.
+2. **Separate four distinct properties:** Convexity, Slater's condition, zero duality gap ($p^\star = d^\star$), and dual attainment (finite $\lambda^\star$) are distinct (`Ex. 5.22a–f`, `Ex. 5.21`). For convex problems with finite $p^\star$, Slater's condition guarantees the joint package (zero gap + finite attainment).
+3. **One Lagrangian, four equivalent meanings:** Minimizing $L(x, \lambda)$ simultaneously finds a supporting hyperplane to $\mathcal{A}$ (§5.3.1), scalarizes a multicriterion Pareto problem with relative cost weights $\lambda$ (§5.3.3), plays the primal best response in a continuous zero-sum minimax game (§5.4.3), and optimizes a firm's net cost in a resource-rental market at unit prices $\lambda$ (§5.4.4).
+4. **Saddle points eliminate asymmetry:** $(x^\star, \lambda^\star)$ is a saddle point of $L$ if and only if $x^\star$ is primal optimal, $\lambda^\star$ is dual optimal, and $p^\star = d^\star$ (§5.4.2)—meaning zero second-mover information advantage and zero arbitrage at shadow prices $\lambda^\star$.
+
+---
+
+## Primary Sources
+
+- Stephen Boyd & Lieven Vandenberghe, *Convex Optimization*, Cambridge University Press (2004), Chapter 5: §5.3 *Geometric interpretation* (Book pp. 232–237 / [`bv_cvxbook.pdf`, pp. 246–251](https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf#page=246)), §5.4 *Saddle-point interpretation* (Book pp. 237–241 / [`bv_cvxbook.pdf`, pp. 251–255](https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf#page=251)), Chapter 4 Eq. 4.62 (Book p. 180 / [`bv_cvxbook.pdf`, p. 194](https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf#page=194)), and Exercises 5.21, 5.22, 5.24 (Book pp. 280–281 / [`bv_cvxbook.pdf`, pp. 294–295](https://stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf#page=294)).
+- Official Lecture Slides: *Duality*, Slides 5.16–5.17 ([`bv_cvxslides.pdf`, pp. 170–171](https://stanford.edu/~boyd/cvxbook/bv_cvxslides.pdf#page=170)) for geometric and epigraph interpretations.
+- Official Stanford Engineering Everywhere / Stanford Online EE 364A Lecture 8 Video (published July 8, 2008): [Convex Optimization — Lecture 8: Duality (`FJVmflArCXc`)](https://www.youtube.com/watch?v=FJVmflArCXc).
+- Companion notes: [Chapter 5.2 — The Lagrange Dual Problem](ee364a-chapter5-2-lagrange-dual-problem.qmd) and [Chapter 4.7 — Vector Optimization](ee364a-chapter4-7-vector-optimization.qmd).
